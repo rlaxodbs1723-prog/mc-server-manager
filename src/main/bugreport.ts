@@ -244,7 +244,10 @@ export async function checkBugReplies(onChange: () => void): Promise<void> {
     }
   }
   if (changed) {
-    writeReports(list)
+    // 답장을 묻는 몇 초 사이에 사용자가 제보를 지웠을 수 있다. 처음 읽은 목록을 그대로 쓰면 지운 제보가 되살아나므로,
+    // 지금 파일에 남아 있는 제보에만 새 답장을 넣는다
+    const fresh = new Map(list.map((r) => [r.id, r]))
+    writeReports(readReports().map((r) => (fresh.has(r.id) ? { ...r, replies: fresh.get(r.id)!.replies } : r)))
     onChange()
   }
 }
