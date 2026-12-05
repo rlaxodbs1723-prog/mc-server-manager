@@ -831,7 +831,11 @@ export default function ServerPanel({ server, onChanged, onDeleted, request, onR
           <AutoClose onClose={() => setAskLogin(false)} />
         </LoginGate>
       )}
-      {showDiscord && <DiscordDialog folderPath={folderPath} onClose={() => setShowDiscord(false)} />}
+      {showDiscord && (
+        <LoginGate onClose={() => setShowDiscord(false)}>
+          <DiscordDialog folderPath={folderPath} onClose={() => setShowDiscord(false)} />
+        </LoginGate>
+      )}
       {showShare && (
         <LoginGate onClose={() => setShowShare(false)}>
           <ShareDialog folderPath={folderPath} onClose={() => setShowShare(false)} />

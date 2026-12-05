@@ -82,7 +82,7 @@ function LoginDialog({ onClose, plain }: { onClose: () => void; plain?: boolean 
 
   return (
     <Modal onClose={cancel}>
-      <h2>{plain ? '로그인' : '서버 공유는 로그인이 필요해요'}</h2>
+      <h2>{plain ? '로그인' : '이 기능을 사용하려면 로그인이 필요해요'}</h2>
       {waiting ? (
         <>
           <p className="body">{`브라우저에서 ${LABEL[waiting] ?? waiting} 로그인을 마쳐 주세요. 끝나면 자동으로 이어져요.`}</p>
@@ -90,7 +90,7 @@ function LoginDialog({ onClose, plain }: { onClose: () => void; plain?: boolean 
         </>
       ) : (
         <>
-          {!plain && <p className="body">친구와 서버를 주고받으려면 로그인해 주세요. 공유하는 사람과 들어오는 사람을 확인하는 데만 써요. 비밀번호는 CubePanel이 받지 않아요.</p>}
+          {!plain && <p className="body">로그인은 사용자를 확인하는 데만 써요. 비밀번호는 CubePanel이 받지 않아요.</p>}
           {providers === null ? (
             <Loading />
           ) : providers.length === 0 ? (
