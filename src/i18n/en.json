@@ -2311,5 +2311,8 @@
  "내 제보 목록에서 빠지고, 더 이상 답장을 받을 수 없어요.": "It will be removed from your reports and you will no longer get replies.",
  "이 기능을 사용하려면 로그인이 필요해요": "Sign in to use this feature",
  "로그인은 사용자를 확인하는 데만 써요. 비밀번호는 CubePanel이 받지 않아요.": "Signing in is only used to identify you. CubePanel never sees your password.",
- "개발용": "Dev"
+ "개발용": "Dev",
+ "이 컴퓨터에서 공유하고 있는 내 서버의 코드예요. 이 코드는 친구에게 보내 주세요.": "This code is for a server you are sharing from this computer. Send it to a friend instead.",
+ "공유기의 {0}번 포트({1})를 이미 다른 기기({2})가 쓰고 있어요.": "Port {0} ({1}) on your router is already used by another device ({2}).",
+ "공유기가 {0}번 포트({1})를 열었다고 했지만 실제로는 열리지 않았어요. 공유기 설정에서 직접 열어 주세요.": "Your router said it opened port {0} ({1}), but it is not actually open. Please open it manually in your router settings."
 }

@@ -187,6 +187,17 @@ export async function openPort(port: number, description: string, protocol: 'TCP
     gatewayCache = null
     return { ok: false, reason: 'error', message: `공유기가 포트 열기를 거절했어요. (${(err as Error).message})` }
   }
+  // 어떤 공유기는 (특히 UDP를) "열었다"고만 답하고 실제로는 열지 않는다. 다시 물어봐서 진짜 열렸는지 확인한다.
+  // 714 = 그런 항목 없음. 조회를 지원하지 않는 공유기(다른 오류)는 열린 것으로 믿는다
+  try {
+    const entry = await soap(gw, 'GetSpecificPortMappingEntry', { NewRemoteHost: '', NewExternalPort: port, NewProtocol: protocol })
+    const client = /<NewInternalClient>([^<]*)</.exec(entry)?.[1]
+    if (client && client !== gw.localIp)
+      return { ok: false, reason: 'error', message: `공유기의 ${port}번 포트(${protocol})를 이미 다른 기기(${client})가 쓰고 있어요.` }
+  } catch (err) {
+    if (err instanceof SoapError && err.code === '714')
+      return { ok: false, reason: 'error', message: `공유기가 ${port}번 포트(${protocol})를 열었다고 했지만 실제로는 열리지 않았어요. 공유기 설정에서 직접 열어 주세요.` }
+  }
   return { ok: true, externalIp: externalIp ?? (await publicIpFromWeb()) }
 }
 

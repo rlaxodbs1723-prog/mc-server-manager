@@ -725,8 +725,8 @@ export default function ServerPanel({ server, onChanged, onDeleted, request, onR
               맨 아래로
             </button>
           )}
-          {log.length ? null : (
-            // 한 번도 켜지 않은 서버(남은 로그가 없음)에는 시작 안내를 보여 준다
+          {log.length || remote ? null : (
+            // 한 번도 켜지 않은 서버(남은 로그가 없음)에는 시작 안내를 보여 준다 (공유받은 서버는 방장 서버라 빼요)
             <FirstRunGuide software={software} onStart={() => start()} startDisabled={starting || checking || !!busy} busyText={checking ? '점검 중…' : starting ? '준비 중…' : undefined} />
           )}
           {/* 공유받은 서버는 관리자 권한일 때만 명령을 보낸다 */}

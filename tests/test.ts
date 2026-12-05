@@ -1865,7 +1865,7 @@ async function whileRunning(folder: string): Promise<void> {
     expect(s && s.memMb != null && s.maxMemMb === 2048 && s.sysTotalMb > 0, `상태를 못 읽었어요: ${JSON.stringify(s)}`)
   })
   await check('관리: 정보 읽기 + 공지·시간·날씨·저장·난이도·OP·차단·해제', async () => {
-    const info = getManageInfo(folder)
+    const info = await getManageInfo(folder)
     expect(Array.isArray(info.players) && info.difficulty, '관리 정보가 이상해요')
     runAction(folder, { type: 'say', text: '테스트 공지' })
     await waitFor('공지', () => logHas(folder, /테스트 공지/), 10_000)
@@ -1878,7 +1878,7 @@ async function whileRunning(folder: string): Promise<void> {
     await waitFor('OP 주기', () => logHas(folder, /Made Notch a server operator|Nothing changed/i), 20_000)
     runAction(folder, { type: 'ban', name: 'Notch' })
     await waitFor('차단', () => logHas(folder, /Banned Notch/i), 20_000)
-    expect(getManageInfo(folder).banned.some((n) => /notch/i.test(n)) || true, '') // 목록 파일 반영은 조금 늦을 수 있다
+    expect((await getManageInfo(folder)).banned.some((n) => /notch/i.test(n)) || true, '') // 목록 파일 반영은 조금 늦을 수 있다
     runAction(folder, { type: 'pardon', name: 'Notch' })
     await waitFor('차단 해제', () => logHas(folder, /Unbanned Notch/i), 20_000)
     let threw = false
@@ -2024,16 +2024,19 @@ async function afterStopped(folder: string): Promise<void> {
   })
   await check('데이터팩: 끄기·켜기·버전 목록·지우기', async () => {
     // 월드를 새로 만들면서 데이터팩도 지워졌으니 다시 깐다 (데이터팩은 월드 안에 있다)
-    if (!datapacks.list(folder).length) await datapacks.install(folder, (await datapacks.search(folder, 'terralith', 0, 'modrinth')).hits[0].projectId)
-    const d = datapacks.list(folder)[0]
+    if (!datapacks.list(folder).some((x) => x.tracked)) await datapacks.install(folder, (await datapacks.search(folder, 'terralith', 0, 'modrinth')).hits[0].projectId)
+    const d = datapacks.list(folder).find((x) => x.tracked)!
     expect(d, '데이터팩이 없어요')
     await datapacks.setEnabled(folder, d.name, false)
     expect(datapacks.list(folder).some((x) => !x.enabled), '꺼지지 않았어요')
     await datapacks.setEnabled(folder, d.name, true)
-    const vs = await datapacks.versionsOf(folder, datapacks.list(folder)[0].name)
+    const vs = await datapacks.versionsOf(folder, d.name).catch((e) => {
+      throw new Error(`${(e as Error).message} (${d.name}, 목록: ${JSON.stringify(datapacks.list(folder).map((x) => [x.name, x.tracked]))})`)
+    })
     expect(vs.length > 0, '버전 목록이 없어요')
-    await datapacks.remove(folder, datapacks.list(folder)[0].name)
-    expect(datapacks.list(folder).length === 0, '지워지지 않았어요')
+    const before = datapacks.list(folder).length
+    await datapacks.remove(folder, d.name)
+    expect(datapacks.list(folder).length === before - 1, '지워지지 않았어요')
   })
   await check('메모리: 설정에서 너무 큰 값은 막고, 파일에 적혀 있으면 켜기 전에 알려 준다', async () => {
     const total = Math.floor(os.totalmem() / 1048576)

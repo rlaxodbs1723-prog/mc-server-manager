@@ -13,7 +13,7 @@ import { applyDomain, checkReachable, closeAllPorts, getInvite, initInvite, rech
 import { checkDomainName, claimDomain, getDomain, releaseDomain } from './domain'
 import { getAvatar } from './avatar'
 import { cancelLogin, deleteAccount, getAccount, login, loginProviders, logout, refreshAccount } from './account'
-import { createShareInvite, initShareClient, initShareHost, joinShare, leaveShare, remoteServers, revokeShareDevice, setShareNotify, setSharePerms, shareDevices, shareStatus, startSharing, stopSharing } from './share'
+import { createShareInvite, initShareClient, initShareHost, joinShare, leaveShare, remoteServers, revokeShareDevice, setShareNotify, setSharePerms, shareDevices, shareStatus, shareMetaChanged, startSharing, stopSharing } from './share'
 import { detectServer } from './importserver'
 import { addAddonFile, isBedrockFolder, latestBedrock, listAddons, removeAddon, setAddonEnabled } from './bedrock'
 import { allowLoopback, getLoopbackState } from './bedrockloopback'
@@ -49,7 +49,7 @@ import { disableDatapack } from './crash'
 import * as whitelist from './whitelist'
 import { getManageInfo, runAction } from './manage'
 import { getVersions } from './mojang'
-import { acceptEula, anyRunning, getLog, getState, onServerEvent, sendCommand, stopAll, stopServer } from './runner'
+import { acceptEula, anyRunning, emitEvent, getLog, getState, onServerEvent, sendCommand, stopAll, stopServer } from './runner'
 import { changeVersion, deleteServer, memoryRange, cancelAutoRestarts, startWithAutoFix, setServerOrder, duplicateServer, renameServer, createServer, patchServerInfo, getSettings, readServerInfo, listServers, cleanupUnfinished, getCleanupReport, resetWorld, saveSettings, serversRoot, startServerAt } from './servers'
 import { assertFree, busyJobs, setOnJobDone, withLock } from './lock'
 import { getSiteStatus } from './sitestatus'
@@ -299,6 +299,7 @@ ipcMain.handle('changeVersion', async (event, folderPath: string, mcVersion: str
     )
     // Fabric·Quilt는 기본 모드(Fabric API 등)도 새 버전에 맞춘다. 실패해도 버전은 바뀌었으니 넘어간다
     if (info.software === 'fabric' || info.software === 'quilt') await mods.refreshBaseMods(info.folderPath).catch(() => null)
+    shareMetaChanged(target) // 친구 화면의 버전 표시도 바로 바꾼다
     return info
   })
 })
@@ -349,7 +350,11 @@ ipcMain.handle('openFolder', async (_event, folderPath: string) => {
 })
 
 // 확인은 화면에서 받는다. 폴더는 휴지통으로 보내서 되살릴 수 있게 한다
-ipcMain.handle('renameServer', (_event, folderPath: string, name: string) => renameServer(checkServerFolder(folderPath), String(name)))
+ipcMain.handle('renameServer', (_event, folderPath: string, name: string) => {
+  const target = checkServerFolder(folderPath)
+  renameServer(target, String(name))
+  shareMetaChanged(target)
+})
 ipcMain.handle('duplicateServer', (_event, folderPath: string, name: string) => {
   const target = checkServerFolder(folderPath)
   return withLock(target, '서버 복제', () => duplicateServer(target, String(name)))
@@ -696,7 +701,8 @@ ipcMain.handle('copyText', (_event, text: string) => clipboard.writeText(String(
 // 서버 로그/상태/초대 정보를 열린 창 모두에 보낸다
 const broadcast = (e: ServerEvent): void => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('serverEvent', e))
 onServerEvent(broadcast)
-initInvite(broadcast)
+// 접속 주소 변경도 서버 이벤트로 보낸다: 화면(위의 broadcast)과 공유받은 친구(share.ts)가 같이 받는다
+initInvite(emitEvent)
 
 // ---------- 창 조작 (커스텀 타이틀바) ----------
 ipcMain.handle('windowControl', (event, action: 'minimize' | 'maximize' | 'close') => {

@@ -314,6 +314,12 @@ onServerEvent((e) => {
   }
 })
 
+// 서버 이름·버전이 바뀌면 붙어 있는 친구들에게 바로 알린다 (안 그러면 다시 연결될 때까지 예전 이름이 보인다)
+export function shareMetaChanged(folderPath: string): void {
+  const h = hosting.get(folderPath)
+  if (h?.online) h.link.send({ t: 'ev', e: meta(folderPath) })
+}
+
 // 앱을 켤 때: 공유 중인 서버들을 방에 붙인다
 export function initShareHost(folders: string[]): void {
   for (const f of folders) {
@@ -606,6 +612,8 @@ export async function joinShare(input: string): Promise<string> {
   if (!m) throw new Error('공유 코드가 맞지 않아요. 방장에게 받은 코드를 그대로 붙여 넣어 주세요.')
   const [, room, code] = m
   needLogin()
+  // 이 컴퓨터에서 공유하고 있는 서버의 코드면 받지 않는다 (내 서버는 이미 목록에 있다). 개발용 앱과 시험용 중계에서는 한 컴퓨터로 방장·친구를 같이 시험할 수 있게 허용
+  if (app.isPackaged && !process.env.MCSM_SHARE_RELAY && [...hosting.keys()].some((f) => readServerInfo(f).share?.room === room)) throw new Error('이 컴퓨터에서 공유하고 있는 내 서버의 코드예요. 이 코드는 친구에게 보내 주세요.')
   if (remotes.has(room)) return REMOTE + room
   const joined: Joined = { room, token: '', device: '', role: 'view', name: '공유받은 서버', software: 'vanilla', mcVersion: '', addedAt: new Date().toISOString() }
   const r = connectRemote(joined, { t: 'auth', as: 'join', code, name: os.hostname() })

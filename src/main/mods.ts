@@ -525,8 +525,8 @@ export function installBaseMods(folderPath: string, onlyFirstTime = false): Prom
     for (const projectId of candidates) {
       const versions = await modrinth.getCompatibleVersions(projectId, server.mcVersion, spec.loaders)
       if (!versions.length) continue
-      // 이미 폴더에 직접 넣어 둔 경우엔 또 받지 않는다
-      if (fs.existsSync(dir) && fs.readdirSync(dir).some((f) => f === versions[0].file?.fileName)) return null
+      // 이미 폴더에 넣어 둔 경우(직접 넣었거나 모드팩에 들어 있던 다른 버전)엔 또 받지 않는다
+      if (fs.existsSync(dir) && fs.readdirSync(dir).some((f) => f === versions[0].file?.fileName || BASE_FILE.test(f))) return null
       fs.mkdirSync(dir, { recursive: true })
       const ctx: Ctx = { folderPath, dir, mcVersion: server.mcVersion, spec, track, result: { installed: [], dependencies: [], failed: [] } }
       await installOne(ctx, projectId, null, null, 0) // 직접 설치한 것으로 기록 → 다른 모드를 지워도 같이 지워지지 않는다
