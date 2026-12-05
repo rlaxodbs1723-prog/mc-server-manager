@@ -87,6 +87,14 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
   return (
     <span className="invite-inline" title={`접속 주소${invite.domain ? ` (숫자 주소: ${invite.address})` : ''}\n${lanHint}`}>
       <b>{shownHost}</b>
+      {invite.udpFailed?.length ? (
+        <span
+          className="name-bad"
+          title={`공유기가 보이스챗 음성 포트(UDP ${invite.udpFailed.join(', ')})를 열어 주지 않았어요. 게임 접속은 되지만 음성은 다른 집에서 안 될 수 있어요. 공유기 관리 화면에서 UDP ${invite.udpFailed.join(', ')}번 포트를 이 컴퓨터로 직접 열어 주세요.`}
+        >
+          음성 포트 안 열림
+        </span>
+      ) : null}
       {invite.domainError && (
         <span className="name-bad" title={invite.domainError}>
           이름 주소 연결 안 됨

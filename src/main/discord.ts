@@ -6,26 +6,34 @@ import path from 'path'
 import { appLog, getPlayers, getState, onServerEvent } from './runner'
 import { readServerInfo } from './servers'
 import { tr } from './i18n'
-import type { DiscordHookView } from '../shared-types'
+import { DISCORD_KINDS, type DiscordHookView, type DiscordKind } from '../shared-types'
+import { liveChatParser } from './chatlog'
 
 const FILE = '.server-manager-discord.json'
 export const DISCORD_FILE = FILE
 // 디스코드 웹후크 주소 모양만 받는다 (다른 곳으로 보내는 데 쓰이지 않게)
 const HOOK_RE = /^https:\/\/(?:discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\/\d{5,25}\/[\w-]{20,200}$/
 
-interface Stored {
-  url: string
-  start: boolean
-  stop: boolean // 꺼짐·튕김
-  join: boolean
-  leave: boolean
-}
+// stop: 꺼짐·튕김 / restart: 튕긴 뒤 자동 재시작·켜다 멈춘 모드 자동으로 끄고 다시 켜기 / admin: OP·밴·화이트리스트 같은 관리자 명령
+type Stored = { url: string } & Record<DiscordKind, boolean>
+const kindsOf = (src: Partial<Record<DiscordKind, unknown>> | undefined | null): Record<DiscordKind, boolean> =>
+  Object.fromEntries(DISCORD_KINDS.map((k) => [k, src?.[k] !== false])) as Record<DiscordKind, boolean> // 처음엔 모두 켜짐
 
+// 서버 이벤트(로그 한 줄마다 포함)마다 파일을 읽지 않게 잠깐 기억해 둔다. 앱에서 바꾸면 바로 지운다
+const cache = new Map<string, { at: number; value: Stored | null }>()
+const CACHE_MS = 30_000
 function read(folderPath: string): Stored | null {
+  const c = cache.get(folderPath)
+  if (c && Date.now() - c.at < CACHE_MS) return c.value
+  const value = readFile(folderPath)
+  cache.set(folderPath, { at: Date.now(), value })
+  return value
+}
+function readFile(folderPath: string): Stored | null {
   try {
     const j = JSON.parse(fs.readFileSync(path.join(folderPath, FILE), 'utf8')) as Partial<Stored>
     if (typeof j.url !== 'string' || !HOOK_RE.test(j.url)) return null
-    return { url: j.url, start: j.start !== false, stop: j.stop !== false, join: j.join === true, leave: j.leave === true }
+    return { url: j.url, ...kindsOf(j) }
   } catch {
     return null
   }
@@ -33,28 +41,26 @@ function read(folderPath: string): Stored | null {
 
 export function getDiscordHook(folderPath: string): DiscordHookView {
   const h = read(folderPath)
-  return { configured: !!h, tail: h ? h.url.slice(-4) : '', start: h?.start ?? true, stop: h?.stop ?? true, join: h?.join ?? false, leave: h?.leave ?? false }
+  return { configured: !!h, tail: h ? h.url.slice(-4) : '', ...kindsOf(h) }
 }
 
 // url이 없으면 주소는 그대로 두고 알림 종류만 바꾼다. url이 빈 글자면 지운다
-export function setDiscordHook(folderPath: string, patch: { url?: string; start?: boolean; stop?: boolean; join?: boolean; leave?: boolean }): DiscordHookView {
+export function setDiscordHook(folderPath: string, patch: { url?: string } & Partial<Record<DiscordKind, boolean>>): DiscordHookView {
   readServerInfo(folderPath) // 서버 폴더인지 확인
+  cache.delete(folderPath)
   const cur = read(folderPath)
   if (patch.url !== undefined && !patch.url.trim()) {
     fs.rmSync(path.join(folderPath, FILE), { force: true })
+    cache.delete(folderPath)
     return getDiscordHook(folderPath)
   }
   const url = patch.url !== undefined ? patch.url.trim() : cur?.url
   if (!url) throw new Error('먼저 디스코드 웹후크 주소를 붙여 넣어 주세요.')
   if (!HOOK_RE.test(url)) throw new Error('디스코드 웹후크 주소가 아니에요. 채널 설정 → 연동 → 웹후크에서 "웹후크 URL 복사"를 눌러 붙여 넣어 주세요.')
-  const next: Stored = {
-    url,
-    start: patch.start ?? cur?.start ?? true,
-    stop: patch.stop ?? cur?.stop ?? true,
-    join: patch.join ?? cur?.join ?? false,
-    leave: patch.leave ?? cur?.leave ?? false
-  }
+  const next: Stored = { url, ...kindsOf(cur) }
+  for (const k of DISCORD_KINDS) if (typeof patch[k] === 'boolean') next[k] = patch[k] as boolean
   fs.writeFileSync(path.join(folderPath, FILE), JSON.stringify(next))
+  cache.delete(folderPath)
   syncRunning(folderPath)
   return getDiscordHook(folderPath)
 }
@@ -105,6 +111,7 @@ export async function testDiscordHook(folderPath: string): Promise<void> {
 }
 
 // ---------- 서버 이벤트 → 디스코드 ----------
+const autoRestarting = new Set<string>() // 튕겨서 자동으로 다시 켜는 중인 서버 (다시 켜지면 "자동으로 다시 켜졌어요")
 const wasRunning = new Set<string>() // 켜진 적이 있는 서버 (꺼지면 꺼짐 알림을 보낸다)
 const up = new Set<string>() // 지금 완전히 켜져 있는 서버 (켜지는 중·끄는 중에 사람 목록이 비는 것은 알리지 않는다)
 const players = new Map<string, Set<string>>()
@@ -123,7 +130,7 @@ function syncRunning(folderPath: string): void {
   players.set(folderPath, new Set(getPlayers(folderPath)))
 }
 
-async function send(folderPath: string, kind: 'start' | 'stop' | 'join' | 'leave', embed: Record<string, unknown>): Promise<void> {
+async function send(folderPath: string, kind: DiscordKind, embed: Record<string, unknown>): Promise<void> {
   const h = read(folderPath)
   if (!h || !h[kind]) return
   const err = await post(h.url, { title: nameOf(folderPath), ...embed })
@@ -138,6 +145,55 @@ function flushPlayers(folderPath: string): void {
   const list = (s: Set<string>): string => [...s].slice(0, 20).join(', ') + (s.size > 20 ? ` +${s.size - 20}` : '')
   if (p.joined.size) void send(folderPath, 'join', { description: fill(tr('{0}님이 들어왔어요 (지금 {1}명)'), list(p.joined), now), color: BLUE })
   if (p.left.size) void send(folderPath, 'leave', { description: fill(tr('{0}님이 나갔어요 (지금 {1}명)'), list(p.left), now), color: GRAY })
+}
+
+// 켜다가 멈춰서 앱이 안 맞는 모드를 끄고 다시 켤 때 (servers.ts가 부른다). 꺼짐 알림 대신 이것만 보낸다
+export function discordAutoFix(folderPath: string, mods: string[]): void {
+  const t = stopTimers.get(folderPath)
+  if (t) {
+    clearTimeout(t)
+    stopTimers.delete(folderPath)
+  }
+  wasRunning.delete(folderPath)
+  void send(folderPath, 'restart', { description: fill(tr('켜다가 멈춰서 서버에 안 맞는 모드를 끄고 다시 켜요: {0}'), mods.join(', ')), color: GRAY })
+}
+
+// 관리자 명령의 결과 줄 (서버가 영어로 남긴다). 플레이어가 했으면 "[Steve: Made Bob a server operator]"처럼 감싸서 찍힌다
+const ADMIN_RE = /^(?:Made \S+ (?:a server operator|no longer a server operator)|Banned .+|Unbanned .+|Banned IP .+|Unbanned IP .+|Added \S+ to the whitelist|Removed \S+ from the whitelist|Whitelist is now turned (?:on|off)|Kicked \S+: .+|Set \S+'s game mode to .+|Teleported .+|Gave .+ to .+)$/
+const LOG_MSG = /^\[\d\d:\d\d:\d\d[^\]]*\](?: \[[^\]]*\])*: (.*)$/
+const parsers = new Map<string, (line: string) => Promise<{ kind: string; name: string; text: string } | null>>()
+const lineBatch = new Map<string, { death: string[]; admin: string[]; timer: ReturnType<typeof setTimeout> }>()
+
+function queueLine(folderPath: string, kind: 'death' | 'admin', text: string): void {
+  const b = lineBatch.get(folderPath) ?? { death: [], admin: [], timer: setTimeout(() => flushLines(folderPath), BATCH_MS()) }
+  if (b[kind].length < 15) b[kind].push(text.slice(0, 200))
+  lineBatch.set(folderPath, b)
+}
+function flushLines(folderPath: string): void {
+  const b = lineBatch.get(folderPath)
+  if (!b) return
+  lineBatch.delete(folderPath)
+  if (b.death.length) void send(folderPath, 'death', { description: b.death.map((t) => `💀 ${t}`).join('\n'), color: GRAY })
+  if (b.admin.length) void send(folderPath, 'admin', { description: b.admin.map((t) => `🛠️ ${t}`).join('\n'), color: BLUE })
+}
+
+async function onLogLine(folderPath: string, raw: string): Promise<void> {
+  const line = raw.replace(/\x1b\[[0-9;]*m/g, '').replace(/§./g, '').trimEnd()
+  const msg = LOG_MSG.exec(line)?.[1]
+  if (!msg || !/INFO/.test(line.slice(0, line.length - msg.length))) return
+  const h = read(folderPath)
+  if (!h) return
+  if (h.admin) {
+    const wrapped = /^\[([^:\]]+): (.+)\]$/.exec(msg)
+    const body = wrapped ? wrapped[2] : msg
+    if (ADMIN_RE.test(body)) return queueLine(folderPath, 'admin', wrapped ? `${wrapped[1]}: ${body}` : body)
+  }
+  if (h.death) {
+    let parse = parsers.get(folderPath)
+    if (!parse) parsers.set(folderPath, (parse = liveChatParser(folderPath, () => getPlayers(folderPath))))
+    const ev = await parse(line).catch(() => null)
+    if (ev?.kind === 'death') queueLine(folderPath, 'death', ev.text)
+  }
 }
 
 export function startDiscordNotifications(): void {
@@ -157,8 +213,10 @@ export function startDiscordNotifications(): void {
         wasRunning.add(folderPath)
         const t = stopTimers.get(folderPath)
         if (t) clearTimeout(t)
-        void send(folderPath, 'start', { description: tr('서버가 켜졌어요. 이제 들어올 수 있어요.'), color: GREEN })
+        if (autoRestarting.delete(folderPath)) void send(folderPath, 'restart', { description: tr('자동으로 다시 켜졌어요. 이제 들어올 수 있어요.'), color: GREEN })
+        else void send(folderPath, 'start', { description: tr('서버가 켜졌어요. 이제 들어올 수 있어요.'), color: GREEN })
       }
+      if (e.state === 'stopped') parsers.delete(folderPath) // 다음에 켤 때 버전이 바뀌었을 수 있다
       if (e.state === 'stopped' && wasRunning.has(folderPath)) {
         wasRunning.delete(folderPath)
         players.delete(folderPath)
@@ -178,8 +236,10 @@ export function startDiscordNotifications(): void {
         clearTimeout(t)
         stopTimers.delete(folderPath)
       }
+      if (e.restarting) autoRestarting.add(folderPath)
       void send(folderPath, 'stop', { description: `${tr('서버가 튕겼어요.')}\n${e.reason}${e.restarting ? `\n${tr('잠시 뒤 자동으로 다시 켜요.')}` : ''}`, color: RED })
     }
+    if (e.type === 'log' && up.has(folderPath)) void onLogLine(folderPath, e.line)
     if (e.type === 'players') {
       const before = players.get(folderPath) ?? new Set<string>()
       const after = new Set(e.players)

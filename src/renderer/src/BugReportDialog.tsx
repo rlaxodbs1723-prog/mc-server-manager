@@ -1,9 +1,9 @@
 import { Paperclip, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { BugFile, MyBugReport, ServerListItem } from '../../shared-types'
 import DiscordLogo from './DiscordLogo'
 import DropZone from './DropZone'
-import { Modal, useToast } from './ui'
+import { Confirm, Modal, useToast } from './ui'
 import { cleanError, readStored } from './util'
 
 const MAX_FILES = 10
@@ -108,15 +108,23 @@ export default function BugReportDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
+  // 내 제보 목록·자세히 보기 창을 새 제보 창과 같은 크기로 보여 주려고, 새 제보 창의 높이를 기억해 둔다
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const rememberNewHeight = () => {
+    if (tab !== 'new') return
+    const h = titleRef.current?.closest('.modal')?.getBoundingClientRect().height
+    if (h) document.documentElement.style.setProperty('--bug-h', `${Math.round(h)}px`)
+  }
+
   return (
     <Modal onClose={sending ? undefined : onClose}>
-      <h2>문의/버그 제보</h2>
+      <h2 ref={titleRef}>문의/버그 제보</h2>
       {mine.length > 0 && (
         <div className="seg bug-tabs">
           <button className={tab === 'new' ? 'active' : ''} onClick={() => setTab('new')}>
             새 제보
           </button>
-          <button className={tab === 'mine' ? 'active' : ''} onClick={() => setTab('mine')}>
+          <button className={tab === 'mine' ? 'active' : ''} onClick={() => (rememberNewHeight(), setTab('mine'))}>
             {`내 제보 (${mine.length})`}
           </button>
         </div>
@@ -190,6 +198,7 @@ export default function BugReportDialog({ onClose }: { onClose: () => void }) {
               </label>
               {logOn && (
                 <>
+                  <div className="bug-log-label">오류가 난 서버</div>
                   <select className="input" value={logServer} onChange={(e) => setLogServer(e.target.value)} disabled={sending}>
                     {servers.map((s) => (
                       <option key={s.folderPath} value={s.folderPath}>
@@ -197,7 +206,6 @@ export default function BugReportDialog({ onClose }: { onClose: () => void }) {
                       </option>
                     ))}
                   </select>
-                  <p className="hint">서버가 튕기거나 안 켜질 때 원인을 바로 찾을 수 있어요. 컴퓨터 사용자 이름, IP 주소, 이메일은 지우고 보내요. 서버와 상관없는 문의면 체크를 꺼 주세요.</p>
                   {logError && <p className="error-text">{logError}</p>}
                   {logPreview && (
                     <details>
@@ -209,7 +217,7 @@ export default function BugReportDialog({ onClose }: { onClose: () => void }) {
               )}
             </div>
           )}
-          <p className="hint">앱 버전과 윈도우 정보가 같이 보내져요. 사진·영상은 파일당 4MB까지예요. 답장이 오면 알려 드려요.</p>
+          <p className="hint bug-foot">앱 버전과 윈도우 정보가 같이 보내져요. 사진·영상은 파일당 4MB까지예요. 답장이 오면 알려 드려요.</p>
           <div className="bug-discord">
             <span>디스코드 서버에 가입하면 더 빨리 답변을 받을 수 있어요.</span>
             <button className="btn sm" onClick={() => window.api.openExternal('https://discord.gg/Z6EdhRP9Ep')}>
@@ -237,6 +245,20 @@ export default function BugReportDialog({ onClose }: { onClose: () => void }) {
 
 // 내가 보낸 제보 하나: 왼쪽 질문, 오른쪽 답장 (버그 제보 창과 알림함이 같이 쓴다)
 export function ReportDetail({ report, onClose }: { report: MyBugReport; onClose: () => void }) {
+  const toast = useToast()
+  const [ask, setAsk] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  async function remove() {
+    setDeleting(true)
+    try {
+      await window.api.deleteBugReport(report.id)
+      toast('제보를 지웠어요')
+      onClose()
+    } catch (e) {
+      toast(cleanError(e), 'error')
+      setDeleting(false)
+    }
+  }
   return (
     <Modal onClose={onClose}>
       <div className="bug-detail">
@@ -267,10 +289,24 @@ export function ReportDetail({ report, onClose }: { report: MyBugReport; onClose
         </section>
       </div>
       <div className="actions">
+        <button className="btn danger" onClick={() => setAsk(true)} disabled={deleting}>
+          {deleting ? <span className="spinner" /> : null}
+          삭제
+        </button>
         <button className="btn primary" onClick={onClose}>
           닫기
         </button>
       </div>
+      {ask && (
+        <Confirm
+          title="이 제보를 지울까요?"
+          body="내 제보 목록에서 빠지고, 더 이상 답장을 받을 수 없어요."
+          confirmText="삭제"
+          danger
+          onConfirm={() => (setAsk(false), void remove())}
+          onCancel={() => setAsk(false)}
+        />
+      )}
     </Modal>
   )
 }

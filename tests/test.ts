@@ -268,7 +268,7 @@ async function quick(): Promise<void> {
       }
       const url = 'https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyzABCD'
       const v = setDiscordHook(dir, { url })
-      expect(v.configured && v.tail === 'ABCD' && v.start && v.stop && !v.join && !v.leave, '기본값이 이상해요: ' + JSON.stringify(v))
+      expect(v.configured && v.tail === 'ABCD' && v.start && v.stop && v.join && v.leave, '기본값이 이상해요: ' + JSON.stringify(v))
       expect(!JSON.stringify(v).includes('abcdefghij'), '화면으로 가는 값에 주소가 들어 있어요')
       expect(setDiscordHook(dir, { join: true, start: false }).join === true && getDiscordHook(dir).start === false && getDiscordHook(dir).tail === 'ABCD', '알림 종류를 바꾸면 주소가 지워져요')
       // 테스트 메시지: 주소로 한 번 보내고, @everyone 같은 호출은 막는다
@@ -304,7 +304,8 @@ async function quick(): Promise<void> {
     try {
       fs.writeFileSync(path.join(dir, 'server-manager.json'), JSON.stringify({ name: '이벤트 서버', software: 'vanilla', mcVersion: '1.21', createdAt: '' }))
       setDiscordHook(dir, { url: 'https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyzABCD', join: true, leave: true })
-      globalThis.fetch = (async (_u: unknown, init?: { body?: string }) => {
+      globalThis.fetch = (async (u: unknown, init?: { body?: string }) => {
+        if (!String(u).includes('discord.com/api/webhooks/')) return new Response(null, { status: 404 }) // 게임 번역 받기 등은 없는 것으로
         const e = JSON.parse(String(init?.body ?? '{}')).embeds?.[0]
         sent.push(String(e?.description ?? ''))
         return new Response(null, { status: 204 })
@@ -336,6 +337,28 @@ async function quick(): Promise<void> {
       await wait(250)
       const tail = sent.slice(4)
       expect(tail.length === 2 && /켜졌|up|启动/i.test(tail[0]) && /튕겼|crashed|崩溃/i.test(tail[1]) && /메모리가 부족해요/.test(tail[1]), '튕김 알림이 이상해요: ' + JSON.stringify(tail))
+      // 튕긴 뒤 자동으로 다시 켜지면 "켜졌어요" 대신 "자동으로 다시 켜졌어요"
+      emitEvent({ type: 'status', folderPath: dir, state: 'running' })
+      await wait(100)
+      emitEvent({ type: 'status', folderPath: dir, state: 'stopped' })
+      emitEvent({ type: 'crashed', folderPath: dir, reason: '튕김', restarting: true, analysis: {} as never })
+      await wait(100)
+      const n1 = sent.length
+      emitEvent({ type: 'status', folderPath: dir, state: 'running' })
+      await wait(150)
+      expect(sent.length === n1 + 1 && /자동으로 다시 켜졌|Restarted automatically|自动重新启动/.test(sent[n1]), '자동 재시작 알림이 이상해요: ' + JSON.stringify(sent.slice(n1)))
+      // 관리자 명령: 플레이어가 한 것(대괄호로 감싼 줄)과 콘솔에서 한 것을 모아서 하나로. 채팅으로 흉내 낸 줄은 무시
+      const n2 = sent.length
+      emitEvent({ type: 'log', folderPath: dir, line: '[12:00:01] [Server thread/INFO]: [Alice: Made Bob a server operator]' })
+      emitEvent({ type: 'log', folderPath: dir, line: '[12:00:02] [Server thread/INFO]: Added Carl to the whitelist' })
+      emitEvent({ type: 'log', folderPath: dir, line: '[12:00:03] [Server thread/INFO]: <Bob> Banned Alice' })
+      await wait(200)
+      expect(sent.length === n2 + 1 && /Alice: Made Bob a server operator/.test(sent[n2]) && /Added Carl to the whitelist/.test(sent[n2]) && !/<Bob>|Banned Alice/.test(sent[n2]), '관리자 명령 알림이 이상해요: ' + JSON.stringify(sent.slice(n2)))
+      // 종류를 끄면 보내지 않는다
+      setDiscordHook(dir, { admin: false })
+      emitEvent({ type: 'log', folderPath: dir, line: '[12:00:04] [Server thread/INFO]: Made Dan a server operator' })
+      await wait(150)
+      expect(sent.length === n2 + 1, '관리자 명령 알림을 껐는데 보냈어요')
       // 알림을 안 쓰는 서버는 아무것도 보내지 않는다
       setDiscordHook(dir, { url: '' })
       const before = sent.length
@@ -356,6 +379,38 @@ async function quick(): Promise<void> {
     expect(/forge-1\.20\.1-47\.4\.0/.test(r) && /ver 1\.2\.3/.test(r), '모드 버전을 지웠어요: ' + r)
     expect(/\|1\.1\.7\.10\|/.test(r), '4자리 모드 버전을 IP로 착각해서 지웠어요: ' + r)
     expect(!/example\.com/.test(r) && /<email>/.test(r), '이메일이 남았어요: ' + r)
+  })
+  await check('버그 제보 지우기: 제보한 앱만 지울 수 있고, 디스코드 메시지에 "삭제됨"을 표시한다 (내용은 남김)', async () => {
+    const { handleBug } = await import('../relay/bug.mjs')
+    const hook = 'https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyzABCD'
+    const realFetch = globalThis.fetch
+    const calls: { method: string; url: string; body?: string }[] = []
+    globalThis.fetch = (async (u: unknown, init?: { method?: string; body?: string }) => {
+      calls.push({ method: init?.method ?? 'GET', url: String(u), body: init?.body })
+      if ((init?.method ?? 'GET') === 'GET') return new Response(JSON.stringify({ embeds: [{ title: '서버가 안 켜져요', description: '내용' }], content: '<@&1>' }), { status: 200 })
+      return new Response('{}', { status: 200 })
+    }) as typeof fetch
+    try {
+      // 제보를 보낼 때 받은 표는 답장과 같은 방식으로 만든다
+      const sent = await (async () => {
+        globalThis.fetch = (async () => new Response(JSON.stringify({ id: '111111111111' }), { status: 200 })) as unknown as typeof fetch
+        const r = await handleBug(new Request('https://x/api/bug', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ embeds: [{ title: 't' }] }) }), { BUG_WEBHOOK: hook })
+        return (await r.json()) as { id: string; ticket: string }
+      })()
+      globalThis.fetch = (async (u: unknown, init?: { method?: string; body?: string }) => {
+        calls.push({ method: init?.method ?? 'GET', url: String(u), body: init?.body })
+        if ((init?.method ?? 'GET') === 'GET') return new Response(JSON.stringify({ embeds: [{ title: '서버가 안 켜져요', description: '내용' }], content: '<@&1>' }), { status: 200 })
+        return new Response('{}', { status: 200 })
+      }) as typeof fetch
+      const del = (ticket: string): Promise<Response> => handleBug(new Request('https://x/api/bug/delete', { method: 'POST', body: JSON.stringify({ id: sent.id, ticket }) }), { BUG_WEBHOOK: hook })
+      expect((await del('0'.repeat(64))).status === 403 && calls.length === 0, '표가 틀렸는데 지웠어요')
+      const ok = await del(sent.ticket)
+      const patch = calls.find((c) => c.method === 'PATCH')
+      const body = JSON.parse(patch?.body ?? '{}')
+      expect(ok.ok && patch?.url === `${hook}/messages/${sent.id}` && /^🗑️ \[사용자가 삭제함\] 서버가 안 켜져요$/.test(body.embeds?.[0]?.title) && body.embeds[0].description === '내용' && body.content === '', '디스코드에 삭제 표시를 못 했어요: ' + JSON.stringify(body))
+    } finally {
+      globalThis.fetch = realFetch
+    }
   })
   await check('버그 제보: 디스코드 메시지 (앱 정보 자동, 길이 자르기, 아무도 안 부르기, 파일 검사)', async () => {
     type Embed = { title: string; description: string; fields: { name: string; value: string }[] }
@@ -957,6 +1012,13 @@ async function shareChecks(): Promise<void> {
         electronApp.getVersion = realVersion
       }
       expect(Array.isArray(await ipc.__invoke('getLog', remotePath)), '버전이 같은데 요청이 안 돼요')
+      // 앞 두 자리만 같으면(작은 업데이트) 된다
+      electronApp.getVersion = () => '0.0.9'
+      try {
+        expect(Array.isArray(await ipc.__invoke('getLog', remotePath)), '작은 업데이트 차이(0.0.9 / 0.0.0-test)인데 막혔어요')
+      } finally {
+        electronApp.getVersion = realVersion
+      }
       // 허락 목록에 없는 일(삭제)은 방장 앱이 거절하고 실행하지 않는다
       const err = await ipc.__invoke('deleteServer', remotePath).then(() => '', (e: Error) => e.message)
       expect(!!err && !deleted, `공유받은 쪽에서 서버를 지울 수 있었어요: ${err}`)

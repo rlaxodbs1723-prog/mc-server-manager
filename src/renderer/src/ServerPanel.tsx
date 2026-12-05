@@ -160,6 +160,11 @@ export default function ServerPanel({ server, onChanged, onDeleted, request, onR
   useEffect(() => {
     if (!showDiscord) window.api.getDiscordHook(folderPath).then((v) => setDiscordOn(v.configured)).catch(() => undefined)
   }, [folderPath, showDiscord])
+  const [sharing, setSharing] = useState(false) // 이 서버를 공유하고 있는지 (버튼 색)
+  useEffect(() => {
+    if (remote || showShare) return
+    window.api.shareStatus(folderPath).then((s) => setSharing(s.sharing)).catch(() => undefined)
+  }, [folderPath, showShare, remote])
   const account = useAccount()
   const [askLogin, setAskLogin] = useState(false)
   const [askLeave, setAskLeave] = useState(false)
@@ -504,7 +509,7 @@ export default function ServerPanel({ server, onChanged, onDeleted, request, onR
                   로그인해야 연결돼요
                 </button>
               )}
-              <button className="btn icon ghost" onClick={() => setAskLeave(true)} title="내 목록에서 빼기 (방장 서버는 그대로예요)">
+              <button className="btn icon ghost icon-danger" onClick={() => setAskLeave(true)} title="내 목록에서 빼기 (방장 서버는 그대로예요)">
                 <Trash2 size={19} />
               </button>
               {on ? (
@@ -521,11 +526,11 @@ export default function ServerPanel({ server, onChanged, onDeleted, request, onR
             </>
           ) : (
           <>
-          <button className="btn icon ghost" onClick={() => setShowShare(true)} title="서버 공유: 친구 CubePanel에서도 이 서버를 보고 관리하게 해요">
+          <button className={`btn icon ghost ${sharing ? 'icon-on' : ''}`} onClick={() => setShowShare(true)} title={sharing ? '서버 공유: 공유하는 중' : '서버 공유: 친구 CubePanel에서도 이 서버를 보고 관리하게 해요'}>
             <Share2 size={19} />
           </button>
           <button
-            className={`btn icon ghost ${discordOn ? 'discord-on' : ''}`}
+            className={`btn icon ghost ${discordOn ? 'icon-on' : ''}`}
             onClick={() => setShowDiscord(true)}
             title={discordOn ? '디스코드 알림: 연결됨' : '디스코드 알림: 서버가 켜지고 꺼질 때, 접속자가 들어올 때 내 디스코드 채널에 알려 줘요'}
           >
@@ -546,7 +551,7 @@ export default function ServerPanel({ server, onChanged, onDeleted, request, onR
             <FolderOpen size={19} />
           </button>
           <button
-            className="btn icon ghost"
+            className="btn icon ghost icon-danger"
             onClick={() => setAskDelete(true)}
             disabled={on || starting || !!busy}
             title={busy ? `${busy} 중이라 삭제할 수 없어요` : on || starting ? '서버를 끈 다음에 삭제할 수 있어요' : '서버 삭제'}

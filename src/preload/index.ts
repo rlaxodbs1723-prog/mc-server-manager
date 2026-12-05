@@ -60,6 +60,7 @@ const api: Api = {
   onBugReplies: (fn) => subscribe('bugReplies', fn),
   getMyBugReports: () => ipcRenderer.invoke('getMyBugReports'),
   markBugRepliesSeen: () => ipcRenderer.invoke('markBugRepliesSeen'),
+  deleteBugReport: (id) => ipcRenderer.invoke('deleteBugReport', id),
   refreshBugReplies: () => ipcRenderer.invoke('refreshBugReplies'),
   getInbox: (fresh) => ipcRenderer.invoke('getInbox', fresh),
   preflight: (folderPath) => ipcRenderer.invoke('preflight', folderPath),

@@ -117,6 +117,48 @@ async function translators(folderPath: string): Promise<{ ready: boolean; death:
 // 접속·채팅이 아닌, 플레이어 이름으로 시작하는 서버 메시지 중 사망이 아닌 것
 const NOT_DEATH = /^(lost connection|logged in|moved |issued server command|was kicked|has |joined the game|left the game|\[|:)/
 
+type Translators = Awaited<ReturnType<typeof translators>>
+
+// 로그 한 줄에서 채팅·접속·사망·발전 과제를 뽑는다 (아니면 null). players: 지금까지 본 플레이어 이름 (사망 문구를 고르는 데 쓴다)
+function parseChatLine(line: string, tr: Translators, players: Set<string>): ChatEvent | null {
+  // [12:34:56] [Server thread/INFO]: 내용  /  [12:34:56 INFO]: 내용  /  [12:34:56] [Server thread/INFO] [minecraft/MinecraftServer]: 내용
+  const m = line.match(/^\[(\d\d:\d\d:\d\d)[^\]]*\](?: \[[^\]]*\])*: (.*)$/)
+  if (!m || !/INFO/.test(line.slice(0, line.indexOf(m[2])))) return null
+  const time = m[1]
+  // 26.x 서버는 "System chat: " 같은 말을 앞에 붙인다
+  // 서명 안 된 채팅·공지에는 "[Not Secure] "가 붙는다
+  const msg = m[2].replace(/^(?:System|Player|Disguised) chat: /, '').replace(/^\[Not Secure\] /, '')
+  let mm: RegExpMatchArray | null
+  if ((mm = msg.match(/^<([^>]{1,40})> (.*)$/))) {
+    players.add(mm[1])
+    return { time, kind: 'chat', name: mm[1], text: mm[2] }
+  }
+  if ((mm = msg.match(/^(\S+) joined the game$/))) {
+    players.add(mm[1])
+    return { time, kind: 'join', name: mm[1], text: '' }
+  }
+  if ((mm = msg.match(/^(\S+) left the game$/))) return { time, kind: 'leave', name: mm[1], text: '' }
+  if ((mm = msg.match(/^(\S+) has (?:made the advancement|completed the challenge|reached the goal) \[(.+)\]$/))) return { time, kind: 'advancement', name: mm[1], text: tr.advancement(mm[2]) }
+  if ((mm = msg.match(/^\[(Server|Rcon|서버)\] (.*)$/))) return { time, kind: 'say', name: mm[1], text: mm[2] }
+  const name = msg.split(' ')[0]
+  if (!players.has(name)) return null
+  // 게임 번역의 사망 문구와 맞는 것만 사망으로 본다. 번역을 못 받았을 때만 아닌 것을 빼는 방식으로 고른다
+  const text = tr.death(msg)
+  if (text == null && (tr.ready || NOT_DEATH.test(msg.slice(name.length + 1)))) return null
+  return { time, kind: 'death', name, text: text ?? msg }
+}
+
+// 켜져 있는 서버의 로그 줄을 하나씩 읽는다 (디스코드 알림용). 게임 번역은 처음 한 번만 받는다
+export function liveChatParser(folderPath: string, players: () => string[]): (line: string) => Promise<ChatEvent | null> {
+  let tr: Promise<Translators> | null = null
+  const seen = new Set<string>(getPlayerHistory(folderPath).map((p) => p.name))
+  return async (line) => {
+    tr ??= translators(folderPath)
+    for (const n of players()) seen.add(n)
+    return parseChatLine(line, await tr, seen)
+  }
+}
+
 export async function readChatLog(folderPath: string, date: string): Promise<ChatEvent[]> {
   const files = logFiles(folderPath)
     .filter((f) => f.date === date)
@@ -133,34 +175,8 @@ export async function readChatLog(folderPath: string, date: string): Promise<Cha
   const players = new Set<string>(getPlayerHistory(folderPath).map((p) => p.name))
   const out: ChatEvent[] = []
   for (const line of text.split(/\r?\n/)) {
-    // [12:34:56] [Server thread/INFO]: 내용  /  [12:34:56 INFO]: 내용  /  [12:34:56] [Server thread/INFO] [minecraft/MinecraftServer]: 내용
-    const m = line.match(/^\[(\d\d:\d\d:\d\d)[^\]]*\](?: \[[^\]]*\])*: (.*)$/)
-    if (!m || !/INFO/.test(line.slice(0, line.indexOf(m[2])))) continue
-    const time = m[1]
-    // 26.x 서버는 "System chat: " 같은 말을 앞에 붙인다
-    // 서명 안 된 채팅·공지에는 "[Not Secure] "가 붙는다
-    const msg = m[2].replace(/^(?:System|Player|Disguised) chat: /, '').replace(/^\[Not Secure\] /, '')
-    let mm: RegExpMatchArray | null
-    if ((mm = msg.match(/^<([^>]{1,40})> (.*)$/))) {
-      players.add(mm[1])
-      out.push({ time, kind: 'chat', name: mm[1], text: mm[2] })
-    } else if ((mm = msg.match(/^(\S+) joined the game$/))) {
-      players.add(mm[1])
-      out.push({ time, kind: 'join', name: mm[1], text: '' })
-    } else if ((mm = msg.match(/^(\S+) left the game$/))) {
-      out.push({ time, kind: 'leave', name: mm[1], text: '' })
-    } else if ((mm = msg.match(/^(\S+) has (?:made the advancement|completed the challenge|reached the goal) \[(.+)\]$/))) {
-      out.push({ time, kind: 'advancement', name: mm[1], text: tr.advancement(mm[2]) })
-    } else if ((mm = msg.match(/^\[(Server|Rcon|서버)\] (.*)$/))) {
-      out.push({ time, kind: 'say', name: mm[1], text: mm[2] })
-    } else {
-      const name = msg.split(' ')[0]
-      if (!players.has(name)) continue
-      // 게임 번역의 사망 문구와 맞는 것만 사망으로 본다. 번역을 못 받았을 때만 아닌 것을 빼는 방식으로 고른다
-      const text = tr.death(msg)
-      if (text == null && (tr.ready || NOT_DEATH.test(msg.slice(name.length + 1)))) continue
-      out.push({ time, kind: 'death', name, text: text ?? msg })
-    }
+    const ev = parseChatLine(line, tr, players)
+    if (ev) out.push(ev)
   }
   return out.slice(-MAX_EVENTS)
 }

@@ -223,7 +223,7 @@ export type ServerState = 'stopped' | 'starting' | 'running' | 'stopping'
 export type InviteStatus =
   | { state: 'off' }
   | { state: 'opening'; lan: string[] }
-  | { state: 'open'; address: string; lan: string[]; port: number; tunnel?: boolean; domain?: string; domainError?: string } // tunnel: playit 터널 주소 / port: 이 컴퓨터에서 서버가 쓰는 포트 / domain: 이름 주소(이름.cubepanel.kr) / domainError: 이름 주소를 만들어 뒀는데 갱신하지 못한 이유
+  | { state: 'open'; address: string; lan: string[]; port: number; tunnel?: boolean; domain?: string; domainError?: string; udpFailed?: number[] } // udpFailed: 공유기가 열어 주지 않은 음성(보이스챗) UDP 포트 // tunnel: playit 터널 주소 / port: 이 컴퓨터에서 서버가 쓰는 포트 / domain: 이름 주소(이름.cubepanel.kr) / domainError: 이름 주소를 만들어 뒀는데 갱신하지 못한 이유
   | { state: 'failed'; message: string; lan: string[]; port: number }
 
 export type ServerEvent =
@@ -516,14 +516,10 @@ export interface InstalledDatapack {
 
 // 서버에 맞지 않아 보여서 끌지 물어볼 모드
 // 디스코드 알림 설정 (웹후크 주소 자체는 화면에 보내지 않고 끝 네 글자만 준다)
-export interface DiscordHookView {
-  configured: boolean
-  tail: string
-  start: boolean
-  stop: boolean
-  join: boolean
-  leave: boolean
-}
+// 디스코드 알림 종류: 켜짐 · 꺼짐·튕김 · 들어옴 · 나감 · 자동 재시작·자동 고치기 · 죽음 · 관리자 명령
+export const DISCORD_KINDS = ['start', 'stop', 'join', 'leave', 'restart', 'death', 'admin'] as const
+export type DiscordKind = (typeof DISCORD_KINDS)[number]
+export type DiscordHookView = { configured: boolean; tail: string } & Record<DiscordKind, boolean>
 
 export interface OffSuggestion {
   fileName: string
@@ -731,6 +727,7 @@ export interface Api {
   pickBugFiles: () => Promise<BugFile[]>
   getMyBugReports: () => Promise<MyBugReport[]>
   markBugRepliesSeen: () => Promise<void>
+  deleteBugReport: (id: string) => Promise<void> // 디스코드의 제보에 "삭제됨" 표시 + 이 컴퓨터 목록에서 빼기
   getInbox: (fresh?: boolean) => Promise<Inbox> // fresh: 앱이 기억해 둔 것 말고 새로
   refreshBugReplies: () => Promise<void> // 지금 바로 답장 확인 (첨부 파일 주소도 새로 받는다)
   onBugReplies: (cb: () => void) => () => void // 새 답장이 오면
@@ -787,7 +784,7 @@ export interface Api {
   offSuggestions: (folderPath: string) => Promise<OffSuggestion[]>
   applyOffSuggestions: (folderPath: string, fileNames: string[]) => Promise<void>
   getDiscordHook: (folderPath: string) => Promise<DiscordHookView>
-  setDiscordHook: (folderPath: string, patch: { url?: string; start?: boolean; stop?: boolean; join?: boolean; leave?: boolean }) => Promise<DiscordHookView> // url이 빈 글자면 지운다
+  setDiscordHook: (folderPath: string, patch: { url?: string } & Partial<Record<DiscordKind, boolean>>) => Promise<DiscordHookView> // url이 빈 글자면 지운다
   testDiscordHook: (folderPath: string) => Promise<void>
   autoFixStart: (folderPath: string) => Promise<void> // 끈 모드로 서버를 켜고, 켜다가 같은 문제가 또 나오면 알아서 끄고 다시 켠다 (최대 5번)
   identifyMods: (folderPath: string, part?: ModPart) => Promise<boolean | null> // null: 인터넷·사이트 오류로 알아보지 못함

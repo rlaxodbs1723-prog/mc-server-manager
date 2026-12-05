@@ -3,4 +3,4 @@ import { handleBug } from '../../relay/bug.mjs'
 
 export default (req) => handleBug(req, process.env)
 
-export const config = { path: ['/api/bug', '/api/bug/replies'] }
+export const config = { path: ['/api/bug', '/api/bug/replies', '/api/bug/delete'] }

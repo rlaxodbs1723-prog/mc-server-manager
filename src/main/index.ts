@@ -4,7 +4,7 @@ import { getUpdateState, initUpdater, installUpdateNow } from './updater'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron'
 import fs from 'fs'
 import { join, resolve, sep } from 'path'
-import { EULA_URL, friendlyError, SOFTWARE_INFO, type BedrockAction, type BedrockKind, type CreateServerOptions, type BackupSettings, type ManageAction, type ModPart, type SharePerm, type ModpackBrowseOptions, type SearchSite, type MapSort, type Progress, type SaveSettings, type ServerEvent, type Software } from '../shared-types'
+import { DISCORD_KINDS, EULA_URL, friendlyError, SOFTWARE_INFO, type BedrockAction, type BedrockKind, type CreateServerOptions, type BackupSettings, type ManageAction, type ModPart, type SharePerm, type ModpackBrowseOptions, type SearchSite, type MapSort, type Progress, type SaveSettings, type ServerEvent, type Software } from '../shared-types'
 import { CreateEta } from './eta'
 import { listGameRules, setGameRule } from './gamerules'
 import { getHardcore, setHardcore } from './hardcore'
@@ -29,7 +29,7 @@ import * as mods from './mods'
 import { CancelledError, cancelTask, runCancellable, throwIfCancelled } from './cancel'
 import { notify } from './notify'
 import { getDiscordHook, setDiscordHook, startDiscordNotifications, testDiscordHook } from './discord'
-import { bugFileInfo, buildBugLog, checkBugReplies, getMyBugReports, markBugRepliesSeen, pickBugFiles, sendBugReport } from './bugreport'
+import { bugFileInfo, buildBugLog, checkBugReplies, deleteBugReport, getMyBugReports, markBugRepliesSeen, pickBugFiles, sendBugReport } from './bugreport'
 import { browseModpacks, cleanModpackTemp, gameVersions, modpackVersions, prepareFromCurseForge, prepareFromModrinth, prepareFromUpload } from './modpack'
 import * as datapacks from './datapacks'
 import { getStats, stopAllSamplers } from './stats'
@@ -388,13 +388,10 @@ async function startWithChecks(target: string, report: (p: Progress) => void): P
 setStarter((f) => startWithChecks(f, () => undefined))
 startDiscordNotifications() // 서버 켜짐·꺼짐·튕김·접속을 내 디스코드 채널에 알려 준다 (서버마다 웹후크를 붙여 넣은 경우만)
 ipcMain.handle('getDiscordHook', (_event, folderPath: string) => getDiscordHook(checkServerFolder(folderPath)))
-ipcMain.handle('setDiscordHook', (_event, folderPath: string, patch: { url?: string; start?: boolean; stop?: boolean; join?: boolean; leave?: boolean }) =>
+ipcMain.handle('setDiscordHook', (_event, folderPath: string, patch: Record<string, unknown>) =>
   setDiscordHook(checkServerFolder(folderPath), {
     ...(typeof patch?.url === 'string' && { url: patch.url }),
-    ...(typeof patch?.start === 'boolean' && { start: patch.start }),
-    ...(typeof patch?.stop === 'boolean' && { stop: patch.stop }),
-    ...(typeof patch?.join === 'boolean' && { join: patch.join }),
-    ...(typeof patch?.leave === 'boolean' && { leave: patch.leave })
+    ...Object.fromEntries(DISCORD_KINDS.filter((k) => typeof patch?.[k] === 'boolean').map((k) => [k, patch[k] as boolean]))
   })
 )
 ipcMain.handle('testDiscordHook', (_event, folderPath: string) => testDiscordHook(checkServerFolder(folderPath)))
@@ -549,6 +546,10 @@ ipcMain.handle('openExternal', (_event, url: string) => {
 })
 ipcMain.handle('getMyBugReports', () => getMyBugReports())
 ipcMain.handle('markBugRepliesSeen', () => markBugRepliesSeen())
+ipcMain.handle('deleteBugReport', async (_event, id: string) => {
+  await deleteBugReport(String(id))
+  BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('bugReplies')) // 열린 목록(제보 창·알림함)을 다시 읽게
+})
 ipcMain.handle('getInbox', (_event, fresh?: boolean) => getInbox(!!fresh))
 ipcMain.handle('refreshBugReplies', () => checkBugReplies(() => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('bugReplies'))))
 ipcMain.handle('bugLogPreview', (_event, folderPath: string) => buildBugLog(checkServerFolder(folderPath)))

@@ -34,6 +34,7 @@ import { notify } from './notify'
 import { analyzeCrash, analyzeJoinFailure } from './crash'
 import { applyOffSuggestions, offSuggestions, suggestFromCrash } from './mods'
 import { attachNeededBy } from './preflight'
+import { discordAutoFix } from './discord'
 import { readYamlValue, writeYamlValue } from './yamlvalue'
 import { appLog, emitEvent, getPlayers, getStartedAt, getState, serverPort, isEulaAccepted, onCrash, onJoinError, onServerEvent, onWorldError, startServer } from './runner'
 
@@ -787,6 +788,7 @@ async function autoFixRound(folderPath: string, chain: { left: number; fixed: st
   await applyOffSuggestions(folderPath, list.map((x) => x.fileName))
   chain.left--
   chain.fixed.push(...list.map((x) => x.title))
+  discordAutoFix(folderPath, list.map((x) => x.title))
   appLog(folderPath, `[앱] 서버에서 안 맞는 모드를 껐어요: ${list.map((x) => x.title).join(', ')} → 다시 켜 봐요 (${AUTOFIX_MAX - chain.left}/${AUTOFIX_MAX})`)
   const timer = setTimeout(() => {
     pendingRestarts.delete(timer)

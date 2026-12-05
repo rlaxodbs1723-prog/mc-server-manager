@@ -203,6 +203,8 @@ function meta(folderPath: string): object {
 // 방장과 친구의 앱 버전이 다르면 공유를 쓰지 못하게 한다 (주고받는 내용의 모양이 버전마다 달라질 수 있다).
 // 친구는 요청 이름 뒤에 "@버전"을 붙여 보낸다. 중계 서버는 이름을 그대로 넘기므로 중계 서버는 바꾸지 않아도 된다
 const APP_VERSION = (): string => app.getVersion()
+// 앞 두 자리(1.3)만 같으면 된다. 1.3.2 → 1.3.3 같은 작은 업데이트마다 공유가 막히지 않게
+const sameLine = (a: string, b: string): boolean => !!a && !!b && a.split('.').slice(0, 2).join('.') === b.split('.').slice(0, 2).join('.')
 const versionError = (host: string, friend: string): string =>
   `방장의 CubePanel(${host || '옛 버전'})과 친구의 CubePanel(${friend || '옛 버전'}) 버전이 달라서 공유 기능을 쓸 수 없어요. 둘 다 최신 버전으로 업데이트해 주세요.`
 
@@ -263,7 +265,7 @@ const CHUNK_KEY = '__cpChunk'
 async function answer(folderPath: string, h: Hosting, m: Record<string, unknown>): Promise<void> {
   const reply = (body: object): boolean => h.link.send({ t: 'res', to: m.from, id: m.id, ...body })
   const [channel, friendVersion = ''] = String(m.m).split('@')
-  if (friendVersion !== APP_VERSION()) return void reply({ ok: false, error: versionError(APP_VERSION(), friendVersion) })
+  if (!sameLine(friendVersion, APP_VERSION())) return void reply({ ok: false, error: versionError(APP_VERSION(), friendVersion) })
   const perms = permsOf(folderPath, String(m.from), m.role)
   const args = Array.isArray(m.a) ? m.a : []
   const noPerm = '이 일을 할 권한이 없어요. 방장에게 권한을 받아 주세요.'
@@ -570,7 +572,7 @@ setRemoteForwarder(async (room, channel, args) => {
   if (!r) throw new Error('목록에 없는 공유 서버예요.')
   // 로그는 방장이 꺼져 있어도 받아 둔 것을 보여 준다
   if (channel === 'getLog' && !r.hostOnline) return r.log
-  if (r.hostVersion !== undefined && r.hostVersion !== APP_VERSION()) throw new Error(versionError(r.hostVersion, APP_VERSION()))
+  if (r.hostVersion !== undefined && !sameLine(r.hostVersion, APP_VERSION())) throw new Error(versionError(r.hostVersion, APP_VERSION()))
   const id = r.nextId++
   return new Promise((resolve, reject) => {
     const expire = (): void => {
@@ -647,6 +649,6 @@ export function remoteServers(): ServerListItem[] {
     playerCount: r.players.length,
     modCount: null,
     lastBackupAt: null,
-    remote: { role: r.joined.role, hostOnline: r.hostOnline, gone: r.joined.gone, ...(r.hostVersion !== undefined && r.hostVersion !== APP_VERSION() && { versionError: versionError(r.hostVersion, APP_VERSION()) }), perms: r.joined.perms ? cleanPerms(r.joined.perms) : presetOf(r.joined.role) }
+    remote: { role: r.joined.role, hostOnline: r.hostOnline, gone: r.joined.gone, ...(r.hostVersion !== undefined && !sameLine(r.hostVersion, APP_VERSION()) && { versionError: versionError(r.hostVersion, APP_VERSION()) }), perms: r.joined.perms ? cleanPerms(r.joined.perms) : presetOf(r.joined.role) }
   }))
 }

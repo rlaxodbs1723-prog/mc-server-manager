@@ -101,11 +101,42 @@ async function replies(url, hook, bot) {
   return json({ replies: found })
 }
 
+// 제보 지우기: 사용자가 앱에서 지우면 디스코드의 제보 메시지에 "삭제됨"을 표시한다 (내용은 개발자가 볼 수 있게 남긴다)
+// 웹훅이 보낸 메시지는 같은 웹훅 주소로 고칠 수 있다. 제보한 앱만 지울 수 있게 답장과 같은 표를 확인한다
+async function remove(req, hook) {
+  let msg
+  try {
+    msg = JSON.parse(await req.text())
+  } catch {
+    return new Response('bad json', { status: 400 })
+  }
+  const id = String(msg?.id ?? '')
+  if (!/^\d{5,25}$/.test(id) || !same(String(msg?.ticket ?? ''), await ticket(hook, id))) return new Response('forbidden', { status: 403 })
+  const cur = await fetch(`${hook}/messages/${id}`)
+  if (cur.status === 404) return json({ ok: true, gone: true }) // 디스코드에서 이미 지운 메시지
+  if (!cur.ok) return new Response('discord error', { status: 502 })
+  const old = await cur.json()
+  const embed = old.embeds?.[0] ?? {}
+  if (String(embed.title ?? '').startsWith('🗑️')) return json({ ok: true }) // 이미 표시함
+  const res = await fetch(`${hook}/messages/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      content: '', // 관리자 역할 멘션은 뺀다
+      allowed_mentions: NO_MENTIONS,
+      embeds: [{ ...embed, title: `🗑️ [사용자가 삭제함] ${embed.title ?? ''}`.slice(0, 256), color: 0x8b92a0 }]
+    })
+  })
+  if (!res.ok) return new Response('discord error', { status: 502 })
+  return json({ ok: true })
+}
+
 export async function handleBug(req, env) {
   const hook = env.BUG_WEBHOOK
   if (!hook || !/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//.test(hook)) return new Response('relay not configured', { status: 503 })
   const url = new URL(req.url)
   if (url.pathname.endsWith('/replies')) return req.method === 'GET' ? replies(url, hook, env.DISCORD_BOT_TOKEN) : new Response('method not allowed', { status: 405 })
   if (req.method !== 'POST') return new Response('method not allowed', { status: 405 })
+  if (url.pathname.endsWith('/delete')) return remove(req, hook)
   return send(req, hook, env.BUG_PING_ROLE)
 }

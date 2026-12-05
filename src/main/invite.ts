@@ -93,11 +93,15 @@ async function open(folderPath: string, name: string): Promise<void> {
   }
   openedPorts.set(folderPath, port)
   openedUdp.set(folderPath, udp)
+  const udpFailed: number[] = []
   await Promise.all(
     udp.map((p) =>
       openPort(p, `MC CubePanel - ${name}`, 'UDP')
-        .then((r) => console.log(`[port] UDP ${p} open: ${r.ok ? 'ok' : 'failed - ' + r.message}`))
-        .catch(() => undefined)
+        .then((r) => {
+          console.log(`[port] UDP ${p} open: ${r.ok ? 'ok' : 'failed - ' + r.message}`)
+          if (!r.ok) udpFailed.push(p)
+        })
+        .catch(() => void udpFailed.push(p))
     )
   )
   // 포트는 1시간짜리라, 서버가 켜져 있는 동안 20분마다 다시 요청해 늘린다
@@ -123,7 +127,7 @@ async function open(folderPath: string, name: string): Promise<void> {
     }
     return set(folderPath, { state: 'failed', message, lan, port })
   }
-  set(folderPath, { state: 'open', address: withPort(result.externalIp, port, bedrock), lan, port })
+  set(folderPath, { state: 'open', address: withPort(result.externalIp, port, bedrock), lan, port, ...(udpFailed.length && { udpFailed }) })
   // 이름 주소를 만들어 뒀으면 지금 IP로 갱신하고, 끝나면 접속 주소를 이름 주소로 보여 준다 (실패해도 IP 주소가 그대로 쓰인다)
   void refreshDomain(folderPath).then((host) => setInviteDomain(folderPath, host ? domainAddress(host, port, bedrock) : undefined))
 }

@@ -194,6 +194,23 @@ function remember(response: string, title: string, details: string): void {
 
 export const getMyBugReports = (): MyBugReport[] => readReports()
 
+// 내 제보 지우기: 디스코드의 제보에 "삭제됨"을 표시하고 이 컴퓨터의 목록에서 뺀다
+export async function deleteBugReport(id: string): Promise<void> {
+  const r = readReports().find((x) => x.id === id)
+  if (!r) return
+  const url = hook()
+  if (!url) throw new Error('제보를 지우지 못했어요. 잠시 뒤에 다시 해 주세요.')
+  let res: Response
+  try {
+    res = await fetch(`${url}/delete`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id, ticket: r.ticket }), signal: AbortSignal.timeout(20_000) })
+  } catch {
+    throw new Error('인터넷에 연결되지 않아서 제보를 지우지 못했어요.')
+  }
+  // 403(표가 안 맞음)·404(지우기를 모르는 옛 중계)는 디스코드에 표시하지 못해도 목록에서는 뺀다
+  if (!res.ok && res.status !== 403 && res.status !== 404) throw new Error(`제보를 지우지 못했어요. 잠시 뒤에 다시 해 주세요. (${res.status})`)
+  writeReports(readReports().filter((x) => x.id !== id))
+}
+
 // 버그 제보 창을 열어 답장을 봤으면 새 답장 표시를 지운다
 export function markBugRepliesSeen(): void {
   writeReports(readReports().map((r) => ({ ...r, seen: r.replies.length })))
