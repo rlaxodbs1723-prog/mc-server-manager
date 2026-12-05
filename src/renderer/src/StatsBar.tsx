@@ -78,7 +78,7 @@ export default function StatsBar({ folderPath, on }: { folderPath: string; on: b
           value={stats.memMb == null ? '…' : `${gb(stats.memMb)} / ${gb(stats.maxMemMb)}GB`}
           points={history.mem}
           level={sysLow ? 'bad' : ''}
-          hint={`실제 RAM에 올라와 있는 양이에요. 컴퓨터 전체에 ${gb(stats.sysFreeMb)} / ${gb(stats.sysTotalMb)}GB 남았어요`}
+          hint={`실제 RAM에 올라와 있는 양이에요. 자바 서버는 정해 준 메모리까지 미리 채워 두고 써서, 정한 값 가까이(또는 조금 넘게) 보여도 정상이에요. 렉이 없으면 괜찮아요. 컴퓨터 전체에 ${gb(stats.sysFreeMb)} / ${gb(stats.sysTotalMb)}GB 남았어요`}
         />
         <Stat
           icon={<Gauge size={16} />}

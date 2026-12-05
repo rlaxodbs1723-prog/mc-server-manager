@@ -303,9 +303,13 @@ export async function checkReachable(folderPath: string): Promise<{ ok: boolean;
   try {
     if (bedrock ? await tcpOpenFromOutside(invite.address.replace(/:\d+$/, ''), serverPort(folderPath)) : await mcstatusOnline(target, false))
       return { ok: true, message: bedrock ? '밖에서도 접속돼요! (TCP 포트만 확인할 수 있어서, UDP 포트도 같이 열려 있어야 해요.) 플레이어에게 주소를 보내 주세요.' : '밖에서도 접속돼요! 플레이어에게 주소를 보내 주세요.' }
-    const message = bedrock
-      ? '밖에서 접속되지 않아요. 공유기에서 TCP와 UDP 포트(서버 포트와 같은 번호)를 둘 다 열어야 해요. 윈도우 방화벽이 배드락 서버를 막고 있거나, 공유기가 두 개(공유기 뒤에 또 공유기)이거나, 통신사가 포트를 막았을 수도 있어요.'
-      : '밖에서 접속되지 않아요. 윈도우 방화벽이 Java를 막고 있거나, 공유기가 두 개(공유기 뒤에 또 공유기)이거나, 통신사가 포트를 막았을 수 있어요.'
+    // 어느 포트가 막혔는지 같이 알려 준다 (서버를 여러 개 쓰면 25565만 열어 두고 다른 포트는 안 연 경우가 많다)
+    const p = serverPort(folderPath)
+    const message = invite.tunnel
+      ? '밖에서 접속되지 않아요. 터널 연결이 끊겼을 수 있어요. 서버를 껐다 켜 보세요.'
+      : bedrock
+        ? `밖에서 ${p}번 포트로 접속되지 않아요. 공유기에서 TCP와 UDP ${p}번 포트를 둘 다 이 컴퓨터로 열어야 해요. 윈도우 방화벽이 배드락 서버를 막고 있거나, 공유기가 두 개(공유기 뒤에 또 공유기)이거나, 통신사가 포트를 막았을 수도 있어요.`
+        : `밖에서 ${p}번 포트로 접속되지 않아요. 공유기에서 TCP ${p}번 포트가 이 컴퓨터로 열려 있는지 확인해 주세요.${p !== 25565 ? ' 다른 서버용으로 연 25565번 포트는 이 서버에 쓰이지 않아요.' : ''} 윈도우 방화벽이 Java를 막고 있거나, 공유기가 두 개(공유기 뒤에 또 공유기)이거나, 통신사가 포트를 막았을 수도 있어요.`
     // 공유기 포트는 열렸는데 실제로는 막힌 경우: 빨간 표시로 바꿔서 터널로 열 수 있게 한다 (터널을 연결해 둔 사람은 바로 터널로)
     if (!invite.tunnel && getInvite(folderPath).state === 'open') {
       const port = serverPort(folderPath)

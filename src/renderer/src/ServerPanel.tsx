@@ -474,7 +474,7 @@ export default function ServerPanel({ server, onChanged, onDeleted, request, onR
         <div className="title">
           <h1 className={remote ? '' : 'editable'} onClick={() => !remote && setNaming('rename')} title={remote ? undefined : '눌러서 이름 바꾸기'}>
             <span className="n">{server.name}</span>
-            <Pencil size={16} className="edit-icon" />
+            {!remote && <Pencil size={16} className="edit-icon" />}
           </h1>
           <div className="subline">
             <span className={`pill ${state}`}>
@@ -574,6 +574,7 @@ export default function ServerPanel({ server, onChanged, onDeleted, request, onR
           )}
         </div>
       </header>
+      {remote?.versionError && <p className="error-text" style={{ margin: '0 0 10px' }}>{remote.versionError}</p>}
       {remote && !remote.hostOnline && <p className="hint" style={{ margin: '0 0 10px' }}>방장 컴퓨터가 꺼져 있거나 CubePanel이 닫혀 있어요. 방장이 켜면 자동으로 다시 연결돼요.</p>}
 
       {starting && progress && <ProgressView progress={progress} />}

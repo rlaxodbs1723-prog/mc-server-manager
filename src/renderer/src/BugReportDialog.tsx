@@ -20,9 +20,9 @@ export default function BugReportDialog({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<'new' | 'mine'>('new')
   const [openId, setOpenId] = useState<string | null>(null) // 눌러서 자세히 보는 제보
   const open = mine.find((r) => r.id === openId) ?? null
-  // 서버 로그 첨부: 문제가 생긴 서버를 골라 로그를 같이 보낸다 (기본은 안 보냄, 보내기 전에 내용을 볼 수 있다)
+  // 서버 로그 첨부: 마지막으로 본 서버의 로그를 같이 보낸다 (처음부터 켜 두고, 원하지 않으면 끈다. 보내기 전에 내용을 볼 수 있다)
   const [servers, setServers] = useState<ServerListItem[]>([])
-  const [logOn, setLogOn] = useState(false)
+  const [logOn, setLogOn] = useState(true)
   const [logServer, setLogServer] = useState('')
   const [logPreview, setLogPreview] = useState<{ text: string; lines: number } | null>(null)
   const [logError, setLogError] = useState('')
@@ -97,7 +97,7 @@ export default function BugReportDialog({ onClose }: { onClose: () => void }) {
         title,
         details,
         files.map((f) => f.path),
-        logOn && logServer ? logServer : undefined
+        logOn && logServer && !logError ? logServer : undefined // 로그를 못 읽으면 로그 없이 보낸다
       )
       toast('제보를 보냈어요. 고마워요!')
       onClose()
@@ -166,7 +166,7 @@ export default function BugReportDialog({ onClose }: { onClose: () => void }) {
             maxLength={4000}
             placeholder={'무엇을 하다가 어떻게 됐는지 적어 주세요.\n예: Fabric 1.21 서버에서 모드를 설치하니 서버가 켜지지 않아요.'}
           />
-          <span className="hint bug-count">{`${details.length}/4000`}</span>
+          <span className="hint bug-count">{details.trim().length < 10 ? '어떤 상황인지 10자 이상 적어 주세요. 자세할수록 빨리 고칠 수 있어요.' : `${details.length}/4000`}</span>
           <div className="bug-files">
             {files.map((f) => (
               <span key={f.path} className="bug-file">
@@ -197,7 +197,7 @@ export default function BugReportDialog({ onClose }: { onClose: () => void }) {
                       </option>
                     ))}
                   </select>
-                  <p className="hint">서버가 튕기거나 안 켜질 때 원인을 바로 찾을 수 있어요. 컴퓨터 사용자 이름, IP 주소, 이메일은 지우고 보내요.</p>
+                  <p className="hint">서버가 튕기거나 안 켜질 때 원인을 바로 찾을 수 있어요. 컴퓨터 사용자 이름, IP 주소, 이메일은 지우고 보내요. 서버와 상관없는 문의면 체크를 꺼 주세요.</p>
                   {logError && <p className="error-text">{logError}</p>}
                   {logPreview && (
                     <details>
@@ -223,7 +223,7 @@ export default function BugReportDialog({ onClose }: { onClose: () => void }) {
         <button className="btn" onClick={onClose} disabled={sending}>
           취소
         </button>
-        <button className="btn primary" onClick={send} disabled={sending || (!title.trim() && !details.trim())}>
+        <button className="btn primary" onClick={send} disabled={sending || details.trim().length < 10}>
           {sending && <span className="spinner" />}
           {sending ? '보내는 중…' : '보내기'}
         </button>

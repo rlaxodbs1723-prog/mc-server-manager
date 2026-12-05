@@ -136,6 +136,7 @@ export interface ServerInfo {
   automation?: Partial<ServerAutomation>
   logKeepDays?: number // 며칠 지난 로그를 지울지 (없으면 30일, 0이면 지우지 않음)
   domain?: DomainInfo // 이름 주소(이름.cubepanel.kr)를 만들었으면 그 이름과 주인 열쇠
+  domainPending?: DomainInfo // 이름 주소를 만들려고 보낸 열쇠 (답을 못 받아도 중계 서버엔 만들어졌을 수 있어서, 같은 이름을 다시 할 때 같은 열쇠를 쓴다)
   domainWish?: string // 서버를 만들 때 정한 이름인데 주소를 못 만들었으면 (서버를 켤 때 다시 시도한다)
   // 서버 공유 중이면 중계 서버의 방 번호와 방장 열쇠, 친구(기기)별 권한, 아직 안 쓴 초대 코드(해시)별 권한
   share?: { room: string; key: string; perms?: Record<string, SharePerm[]>; notify?: Record<string, boolean>; invitePerms?: Record<string, { perms: SharePerm[]; exp: number }> }
@@ -170,7 +171,7 @@ export interface ServerListItem extends ServerInfo {
   playerCount: number
   modCount: number | null // 켜진 모드·플러그인 수 (모드를 못 쓰는 서버면 null)
   lastBackupAt: number | null
-  remote?: { role: ShareRole; hostOnline: boolean; perms: SharePerm[]; gone?: 'revoked' | 'off' | 'deleted' } // 공유받은 서버(친구 앱): 내 권한과 방장 앱이 켜져 있는지
+  remote?: { role: ShareRole; hostOnline: boolean; perms: SharePerm[]; gone?: 'revoked' | 'off' | 'deleted'; versionError?: string } // 공유받은 서버(친구 앱): 내 권한과 방장 앱이 켜져 있는지
 }
 
 // ---------- 서버 공유 ----------

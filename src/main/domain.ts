@@ -147,10 +147,14 @@ export function getDomain(folderPath: string): { name: string; host: string } | 
 // 이름을 정해서 주소를 만든다. 이미 다른 이름이 있으면 그 이름은 지운다. 만든 주소(host)를 돌려준다
 export async function claimDomain(folderPath: string, rawName: string): Promise<string> {
   const name = cleanDomainName(rawName)
-  const old = readServerInfo(folderPath).domain
-  const key = old?.name === name ? old.key : crypto.randomBytes(16).toString('hex')
-  const out = await call({ action: 'claim', name, key, port: serverPort(folderPath), ...(isBedrock(folderPath) && { bedrock: true }) })
-  patchServerInfo(folderPath, { domain: { name, key }, domainWish: undefined })
+  const info = readServerInfo(folderPath)
+  const old = info.domain
+  // 열쇠는 보내기 전에 저장해 둔다. 중계 서버는 이름을 만들었는데 답이 늦게 와서(시간 초과·인터넷 끊김) 실패로 보이면,
+  // 다음에 같은 이름을 다시 할 때 새 열쇠를 쓰면 내 이름인데 "이미 다른 사람이 쓰는 이름"이 된다
+  const key = old?.name === name ? old.key : info.domainPending?.name === name ? info.domainPending.key : crypto.randomBytes(16).toString('hex')
+  if (old?.name !== name) patchServerInfo(folderPath, { domainPending: { name, key } })
+  const out = await callRetry({ action: 'claim', name, key, port: serverPort(folderPath), ...(isBedrock(folderPath) && { bedrock: true }) })
+  patchServerInfo(folderPath, { domain: { name, key }, domainWish: undefined, domainPending: undefined })
   // 이름을 바꿨으면 예전 이름은 비운다 (실패해도 새 이름은 이미 만들어졌다)
   if (old && old.name !== name) await call({ action: 'release', name: old.name, key: old.key }).catch(() => undefined)
   return out.host ?? `${name}.${DOMAIN_BASE}`

@@ -3,7 +3,7 @@
 // 친구에게 공유하는 서버 정보나 복제본으로는 가지 않는다. 화면에도 끝 네 글자만 보여 준다
 import fs from 'fs'
 import path from 'path'
-import { appLog, onServerEvent } from './runner'
+import { appLog, getPlayers, getState, onServerEvent } from './runner'
 import { readServerInfo } from './servers'
 import { tr } from './i18n'
 import type { DiscordHookView } from '../shared-types'
@@ -55,6 +55,7 @@ export function setDiscordHook(folderPath: string, patch: { url?: string; start?
     leave: patch.leave ?? cur?.leave ?? false
   }
   fs.writeFileSync(path.join(folderPath, FILE), JSON.stringify(next))
+  syncRunning(folderPath)
   return getDiscordHook(folderPath)
 }
 
@@ -112,6 +113,15 @@ const stopTimers = new Map<string, ReturnType<typeof setTimeout>>()
 // 시험용: MCSM_DISCORD_WAIT_MS로 기다리는 시간을 줄인다
 const BATCH_MS = (): number => Number(process.env.MCSM_DISCORD_WAIT_MS) || 3000 // 들어오고 나가는 것을 모아서 한 번에 (도배 방지)
 const CRASH_WAIT_MS = (): number => Number(process.env.MCSM_DISCORD_WAIT_MS) || 4000 // 꺼짐 알림은 튕김 알림이 따로 올지 잠깐 기다린다
+
+// 서버가 켜져 있는 동안 알림을 처음 설정하면, 지금 상태를 바로 기억한다.
+// 안 그러면 다시 켜기 전까지 들어옴·나감·꺼짐 알림이 가지 않는다 (켜짐 알림은 이미 켜져 있으니 보내지 않는다)
+function syncRunning(folderPath: string): void {
+  if (getState(folderPath) !== 'running' || up.has(folderPath)) return
+  wasRunning.add(folderPath)
+  up.add(folderPath)
+  players.set(folderPath, new Set(getPlayers(folderPath)))
+}
 
 async function send(folderPath: string, kind: 'start' | 'stop' | 'join' | 'leave', embed: Record<string, unknown>): Promise<void> {
   const h = read(folderPath)

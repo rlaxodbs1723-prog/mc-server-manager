@@ -2276,5 +2276,16 @@
  "디스코드 알림을 껐어요": "Discord notifications turned off",
  "해제": "Disconnect",
  "디스코드 알림: 연결됨": "Discord notifications: connected",
- "디스코드 알림: 서버가 켜지고 꺼질 때, 접속자가 들어올 때 내 디스코드 채널에 알려 줘요": "Discord notifications: posts to your Discord channel when the server starts or stops and when players join"
+ "디스코드 알림: 서버가 켜지고 꺼질 때, 접속자가 들어올 때 내 디스코드 채널에 알려 줘요": "Discord notifications: posts to your Discord channel when the server starts or stops and when players join",
+ "밖에서 접속되지 않아요. 터널 연결이 끊겼을 수 있어요. 서버를 껐다 켜 보세요.": "Not reachable from outside. The tunnel may have disconnected. Try restarting the server.",
+ "밖에서 {0}번 포트로 접속되지 않아요. 공유기에서 TCP와 UDP {1}번 포트를 둘 다 이 컴퓨터로 열어야 해요. 윈도우 방화벽이 배드락 서버를 막고 있거나, 공유기가 두 개(공유기 뒤에 또 공유기)이거나, 통신사가 포트를 막았을 수도 있어요.": "Port {0} is not reachable from outside. Forward both TCP and UDP port {1} on your router to this computer. Windows Firewall may be blocking the Bedrock server, you may have two routers (a router behind another), or your ISP may block the port.",
+ "밖에서 {0}번 포트로 접속되지 않아요. 공유기에서 TCP {1}번 포트가 이 컴퓨터로 열려 있는지 확인해 주세요.{2} 윈도우 방화벽이 Java를 막고 있거나, 공유기가 두 개(공유기 뒤에 또 공유기)이거나, 통신사가 포트를 막았을 수도 있어요.": "Port {0} is not reachable from outside. Check that TCP port {1} is forwarded to this computer on your router.{2} Windows Firewall may be blocking Java, you may have two routers (a router behind another), or your ISP may block the port.",
+ "다른 서버용으로 연 25565번 포트는 이 서버에 쓰이지 않아요.": "Port 25565 opened for another server does not work for this one.",
+ "다른 컴퓨터에서 만든 서버는 로그인해도 옮겨지지 않아요. 그 서버 폴더를 복사해 와서 새 서버 만들기 → 가져오기로 불러오세요.": "Servers made on another computer do not move over when you sign in. Copy that server folder here and load it with New server → Import.",
+ "어떤 상황인지 10자 이상 적어 주세요. 자세할수록 빨리 고칠 수 있어요.": "Please describe what happened in at least 10 characters. More detail helps us fix it faster.",
+ "실제 RAM에 올라와 있는 양이에요. 자바 서버는 정해 준 메모리까지 미리 채워 두고 써서, 정한 값 가까이(또는 조금 넘게) 보여도 정상이에요. 렉이 없으면 괜찮아요. 컴퓨터 전체에 {0} / {1}GB 남았어요": "Amount actually in RAM. Java servers fill up to the memory you set in advance, so seeing it near (or slightly above) that value is normal. If there is no lag, it is fine. Computer total: {0} / {1}GB free",
+ "서버가 튕기거나 안 켜질 때 원인을 바로 찾을 수 있어요. 컴퓨터 사용자 이름, IP 주소, 이메일은 지우고 보내요. 서버와 상관없는 문의면 체크를 꺼 주세요.": "Helps find the cause right away when a server crashes or will not start. Your computer user name, IP addresses and emails are removed before sending. Uncheck this if your question is not about a server.",
+ "방장 컴퓨터에서 받은 내용이 깨졌어요. 다시 해 주세요.": "The data received from the host computer was corrupted. Please try again.",
+ "방장의 CubePanel({0})과 친구의 CubePanel({1}) 버전이 달라서 공유 기능을 쓸 수 없어요. 둘 다 최신 버전으로 업데이트해 주세요.": "The host's CubePanel ({0}) and the friend's CubePanel ({1}) are different versions, so sharing cannot be used. Please update both to the latest version.",
+ "옛 버전": "old version"
 }

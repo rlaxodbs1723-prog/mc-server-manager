@@ -67,7 +67,11 @@ export function startDevRelay(port = PORT) {
         return a ? { id: a.id, name: a.name } : null
       }
     }
-    raw.on('message', (data) => onMessage(env, ws, data.toString()))
+    raw.on('message', (data) => {
+      const text = data.toString()
+      if (text.length > 256_000) return raw.close(1009, 'too big') // 실제 중계 서버(worker.mjs)와 같은 한도
+      onMessage(env, ws, text)
+    })
     raw.on('close', () => {
       room.sockets.delete(ws)
       onClose(env, ws)

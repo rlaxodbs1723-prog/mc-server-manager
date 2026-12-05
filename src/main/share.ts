@@ -197,8 +197,14 @@ const hosting = new Map<string, Hosting>() // 서버 폴더 → 방 연결
 
 function meta(folderPath: string): object {
   const info = readServerInfo(folderPath)
-  return { type: 'meta', name: info.name, software: info.software, mcVersion: info.mcVersion, loaderVersion: info.loaderVersion }
+  return { type: 'meta', name: info.name, software: info.software, mcVersion: info.mcVersion, loaderVersion: info.loaderVersion, appVersion: APP_VERSION() }
 }
+
+// 방장과 친구의 앱 버전이 다르면 공유를 쓰지 못하게 한다 (주고받는 내용의 모양이 버전마다 달라질 수 있다).
+// 친구는 요청 이름 뒤에 "@버전"을 붙여 보낸다. 중계 서버는 이름을 그대로 넘기므로 중계 서버는 바꾸지 않아도 된다
+const APP_VERSION = (): string => app.getVersion()
+const versionError = (host: string, friend: string): string =>
+  `방장의 CubePanel(${host || '옛 버전'})과 친구의 CubePanel(${friend || '옛 버전'}) 버전이 달라서 공유 기능을 쓸 수 없어요. 둘 다 최신 버전으로 업데이트해 주세요.`
 
 // 방이 알려 준 친구 목록(원본). 공유 창이 열릴 때 기다리지 않고 바로 보여 주려고 미리 받아 둔다
 const deviceCache = new Map<string, unknown>()
@@ -250,9 +256,14 @@ function hostLink(folderPath: string): void {
 
 const stateOf = (folderPath: string): ServerState => getState(folderPath)
 
+// 큰 답을 나눌 크기 (중계 서버 한도 256,000글자보다 넉넉히 작게)
+const CHUNK_CHARS = 150_000
+const CHUNK_KEY = '__cpChunk'
+
 async function answer(folderPath: string, h: Hosting, m: Record<string, unknown>): Promise<void> {
   const reply = (body: object): boolean => h.link.send({ t: 'res', to: m.from, id: m.id, ...body })
-  const channel = String(m.m)
+  const [channel, friendVersion = ''] = String(m.m).split('@')
+  if (friendVersion !== APP_VERSION()) return void reply({ ok: false, error: versionError(APP_VERSION(), friendVersion) })
   const perms = permsOf(folderPath, String(m.from), m.role)
   const args = Array.isArray(m.a) ? m.a : []
   const noPerm = '이 일을 할 권한이 없어요. 방장에게 권한을 받아 주세요.'
@@ -270,7 +281,12 @@ async function answer(folderPath: string, h: Hosting, m: Record<string, unknown>
     // 켜기 진행 상황은 방장 화면으로 보내는 것이라 친구 요청에는 버린다
     const event = { sender: { send: () => undefined } } as never
     const value = await fn(event, folderPath, ...args)
-    reply({ ok: true, value })
+    // 중계 서버는 한 번에 256KB가 넘는 메시지를 받으면 연결을 끊는다 (아이템 그림이 든 인벤토리, 긴 채팅 기록).
+    // 그래서 큰 답은 조각으로 나눠 보낸다. 중계 서버는 value를 그대로 넘기므로 중계 서버는 바꾸지 않아도 된다
+    const text = JSON.stringify(value ?? null)
+    if (text.length <= CHUNK_CHARS) return void reply({ ok: true, value })
+    const of = Math.ceil(text.length / CHUNK_CHARS)
+    for (let i = 0; i < of; i++) reply({ ok: true, value: { [CHUNK_KEY]: i, of, data: text.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS) } })
   } catch (e) {
     reply({ ok: false, error: e instanceof Error ? e.message : String(e) })
   }
@@ -428,7 +444,8 @@ interface Remote {
   players: string[]
   log: string[]
   waiters: ((m: Record<string, unknown>) => boolean)[]
-  pending: Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>
+  pending: Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout>; bump: () => void; parts?: string[] }>
+  hostVersion?: string // 방장 앱 버전 (방장이 알려 주기 전에는 모른다)
   nextId: number
   seen?: boolean // 첫 상태를 받았는지 (앱을 켤 때 이미 켜져 있던 서버는 알리지 않는다)
 }
@@ -471,6 +488,22 @@ function connectRemote(joined: Joined, hello: object = {}): Remote {
       } else if (m.t === 'res') {
         const p = r.pending.get(Number(m.id))
         if (!p) return
+        // 큰 답은 조각으로 온다: 다 모이면 합친다. 조각이 오는 동안은 기다리는 시간을 다시 잰다
+        const v = m.value as Record<string, unknown> | null
+        if (m.ok && v && typeof v === 'object' && typeof v[CHUNK_KEY] === 'number') {
+          const of = Math.min(200, Number(v.of) || 0)
+          const i = Number(v[CHUNK_KEY])
+          p.parts ??= []
+          if (i >= 0 && i < of) p.parts[i] = String(v.data ?? '')
+          if (p.parts.filter((x) => x !== undefined).length < of) return void p.bump()
+          r.pending.delete(Number(m.id))
+          clearTimeout(p.timer)
+          try {
+            return void p.resolve(JSON.parse(p.parts.join('')))
+          } catch {
+            return void p.reject(new Error('방장 컴퓨터에서 받은 내용이 깨졌어요. 다시 해 주세요.'))
+          }
+        }
         r.pending.delete(Number(m.id))
         clearTimeout(p.timer)
         if (m.ok) p.resolve(m.value)
@@ -500,6 +533,7 @@ function connectRemote(joined: Joined, hello: object = {}): Remote {
 function onHostEvent(r: Remote, e: Record<string, unknown>): void {
   const room = r.joined.room
   if (e.type === 'meta') {
+    r.hostVersion = String(e.appVersion ?? '')
     Object.assign(r.joined, { name: String(e.name ?? r.joined.name), software: e.software ?? r.joined.software, mcVersion: String(e.mcVersion ?? ''), loaderVersion: e.loaderVersion as string | undefined })
     writeJoined()
     toWindows({ type: 'shares', folderPath: '' })
@@ -536,14 +570,20 @@ setRemoteForwarder(async (room, channel, args) => {
   if (!r) throw new Error('목록에 없는 공유 서버예요.')
   // 로그는 방장이 꺼져 있어도 받아 둔 것을 보여 준다
   if (channel === 'getLog' && !r.hostOnline) return r.log
+  if (r.hostVersion !== undefined && r.hostVersion !== APP_VERSION()) throw new Error(versionError(r.hostVersion, APP_VERSION()))
   const id = r.nextId++
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
+    const expire = (): void => {
       r.pending.delete(id)
       reject(new Error('방장 컴퓨터가 응답하지 않아요.'))
-    }, 20_000)
-    r.pending.set(id, { resolve, reject, timer })
-    if (!r.link.send({ t: 'rpc', id, m: channel, a: args })) {
+    }
+    const entry = { resolve, reject, timer: setTimeout(expire, 20_000), bump: () => {
+      clearTimeout(entry.timer)
+      entry.timer = setTimeout(expire, 20_000)
+    } }
+    const timer = entry.timer
+    r.pending.set(id, entry)
+    if (!r.link.send({ t: 'rpc', id, m: `${channel}@${APP_VERSION()}`, a: args })) {
       r.pending.delete(id)
       clearTimeout(timer)
       reject(new Error('공유 중계 서버에 연결하는 중이에요. 잠시 뒤에 다시 해 주세요.'))
@@ -607,6 +647,6 @@ export function remoteServers(): ServerListItem[] {
     playerCount: r.players.length,
     modCount: null,
     lastBackupAt: null,
-    remote: { role: r.joined.role, hostOnline: r.hostOnline, gone: r.joined.gone, perms: r.joined.perms ? cleanPerms(r.joined.perms) : presetOf(r.joined.role) }
+    remote: { role: r.joined.role, hostOnline: r.hostOnline, gone: r.joined.gone, ...(r.hostVersion !== undefined && r.hostVersion !== APP_VERSION() && { versionError: versionError(r.hostVersion, APP_VERSION()) }), perms: r.joined.perms ? cleanPerms(r.joined.perms) : presetOf(r.joined.role) }
   }))
 }

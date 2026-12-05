@@ -172,6 +172,8 @@ export default function App() {
                 <p className="empty-side">
                   아직 만든 서버가 없어요.
                   <br />위 버튼으로 첫 서버를 만들어 보세요.
+                  <br />
+                  <span className="hint">다른 컴퓨터에서 만든 서버는 로그인해도 옮겨지지 않아요. 그 서버 폴더를 복사해 와서 새 서버 만들기 → 가져오기로 불러오세요.</span>
                 </p>
               )}
               {mine.map((s, idx) => (

@@ -844,6 +844,47 @@ async function domainChecks(): Promise<void> {
       fs.rmSync(dir, { recursive: true, force: true })
     }
   })
+  await check('이름 주소: 만들었는데 답을 못 받았으면, 같은 이름을 다시 할 때 같은 열쇠를 써서 "이미 쓰는 이름"이 되지 않는다', async () => {
+    const owners = new Map<string, string>()
+    let dropReplies = true
+    const server = http.createServer((req, res) => {
+      let body = ''
+      req.on('data', (c) => (body += c))
+      req.on('end', () => {
+        const b = JSON.parse(body) as { name: string; key: string }
+        const owner = owners.get(b.name)
+        if (owner && owner !== b.key) {
+          res.writeHead(409, { 'Content-Type': 'application/json' })
+          return res.end(JSON.stringify({ ok: false, error: 'taken' }))
+        }
+        owners.set(b.name, b.key) // 중계 서버는 만들었다
+        if (dropReplies) return res.destroy() // 그런데 답이 오다 끊긴다
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, host: `${b.name}.cubepanel.kr` }))
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    process.env.MCSM_DOMAIN_RELAY = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/domain`
+    process.env.MCSM_DOMAIN_RETRY_MS = '20'
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-domain-lost-'))
+    try {
+      fs.writeFileSync(path.join(dir, 'server-manager.json'), JSON.stringify({ name: 't', software: 'vanilla', mcVersion: '1.21', createdAt: '' }))
+      fs.writeFileSync(path.join(dir, 'server.properties'), 'server-port=25565\n')
+      let failed = false
+      await claimDomain(dir, 'lostreply').catch(() => (failed = true))
+      expect(failed, '답을 못 받았는데 성공했다고 했어요')
+      dropReplies = false
+      const host = await claimDomain(dir, 'lostreply')
+      expect(host === 'lostreply.cubepanel.kr', `내 이름인데 다시 만들지 못했어요: ${host}`)
+      const info = JSON.parse(fs.readFileSync(path.join(dir, 'server-manager.json'), 'utf8'))
+      expect(info.domain?.key === owners.get('lostreply') && !info.domainPending, '열쇠가 저장되지 않았거나 임시 열쇠가 남았어요')
+    } finally {
+      delete process.env.MCSM_DOMAIN_RELAY
+      delete process.env.MCSM_DOMAIN_RETRY_MS
+      server.close()
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
   await check('이름 주소: 앱에서 이름 다듬기 (대문자는 소문자로, 한글·기호는 막기)', () => {
     expect(cleanDomainName('  MyServer  ') === 'myserver', '대문자를 소문자로 바꾸지 않았어요')
     for (const bad of ['', 'ab', '한글서버', 'a_b_c', '-abc', 'abc-', 'a'.repeat(21)]) {
@@ -898,6 +939,24 @@ async function shareChecks(): Promise<void> {
       expect(await joinShare(code).then(() => true, () => true), '같은 코드를 다시 넣으면 멈췄어요')
       const log = (await ipc.__invoke('getLog', remotePath)) as string[]
       expect(log[0] === `log of ${path.basename(dir)}`, `콘솔 기록이 방장 쪽 서버의 것이 아니에요: ${log}`)
+      // 중계 서버 한도(256KB)보다 큰 답(아이템 그림이 든 인벤토리 등)도 조각으로 나눠 받는다
+      const big = { items: Array.from({ length: 3000 }, (_, i) => ({ id: `minecraft:item_${i}`, icon: 'data:image/png;base64,' + 'A'.repeat(200) })) }
+      ipc.handle('getPlayerData', () => big)
+      const got = (await ipc.__invoke('getPlayerData', remotePath, 'Steve')) as typeof big
+      expect(JSON.stringify(got) === JSON.stringify(big), `큰 답을 제대로 받지 못했어요 (${JSON.stringify(big).length}글자)`)
+      expect(shareStatus(dir).online, '큰 답을 보내다가 방장 연결이 끊겼어요')
+      // 방장과 친구의 앱 버전이 다르면 공유 요청을 받지 않는다 (옛 친구 앱은 버전을 안 붙여 보낸다)
+      const electronApp = (await import('electron')).app as unknown as { getVersion: () => string }
+      const realVersion = electronApp.getVersion
+      electronApp.getVersion = () => '9.9.9' // 친구 앱만 새 버전인 척 (방장이 보낸 버전은 0.0.0-test)
+      try {
+        const vErr = await ipc.__invoke('getLog', remotePath).then(() => '', (e: Error) => e.message)
+        expect(/버전이 달라서/.test(vErr), `버전이 다른데 요청이 됐어요: ${vErr}`)
+        expect(remoteServers().some((s) => s.folderPath === remotePath && /버전이 달라서/.test(s.remote?.versionError ?? '')), '친구 화면에 버전이 다르다는 안내가 없어요')
+      } finally {
+        electronApp.getVersion = realVersion
+      }
+      expect(Array.isArray(await ipc.__invoke('getLog', remotePath)), '버전이 같은데 요청이 안 돼요')
       // 허락 목록에 없는 일(삭제)은 방장 앱이 거절하고 실행하지 않는다
       const err = await ipc.__invoke('deleteServer', remotePath).then(() => '', (e: Error) => e.message)
       expect(!!err && !deleted, `공유받은 쪽에서 서버를 지울 수 있었어요: ${err}`)
