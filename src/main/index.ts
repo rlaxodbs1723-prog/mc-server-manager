@@ -22,6 +22,9 @@ import { getBedrockExperiments, setBedrockExperiment, setBedrockHardcore } from 
 import { checkBedrockUpdate, importBedrockWorld, installBedrockHit, updateBedrock } from './bedrockops'
 import { searchBedrockStore } from './curseforge'
 import { track as trackUsage } from './usage'
+// 기능 사용 통계: 이 기능을 쓸 때 "썼다"는 신호만 보낸다 (내용은 보내지 않는다)
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const used = <A extends any[], R>(feature: string, fn: (...a: A) => R) => (...a: A): R => (trackUsage(`feature-${feature}`), fn(...a))
 import { getClaimUrl, openClaimPage, prepareClaim, tunnelLinked, unlinkTunnel } from './tunnel'
 import { getInbox } from './inbox'
 import { arclightMcVersions, getLoaderVersions } from './loaders'
@@ -324,16 +327,16 @@ ipcMain.handle('listServers', () => [...listServers(), ...remoteServers()])
 ipcMain.handle('startSharing', (_event, folderPath: string) => startSharing(checkServerFolder(folderPath)))
 ipcMain.handle('stopSharing', (_event, folderPath: string) => stopSharing(checkServerFolder(folderPath)))
 ipcMain.handle('shareStatus', (_event, folderPath: string) => shareStatus(checkServerFolder(folderPath)))
-ipcMain.handle('createShareInvite', (_event, folderPath: string, perms: SharePerm[]) => createShareInvite(checkServerFolder(folderPath), perms))
+ipcMain.handle('createShareInvite', used('share', (_event, folderPath: string, perms: SharePerm[]) => createShareInvite(checkServerFolder(folderPath), perms)))
 ipcMain.handle('shareDevices', (_event, folderPath: string) => shareDevices(checkServerFolder(folderPath)))
 ipcMain.handle('revokeShareDevice', (_event, folderPath: string, device: string) => revokeShareDevice(checkServerFolder(folderPath), String(device)))
 ipcMain.handle('setShareNotify', (_event, folderPath: string, device: string, on: boolean) => setShareNotify(checkServerFolder(folderPath), String(device), !!on))
 ipcMain.handle('setSharePerms', (_event, folderPath: string, device: string, perms: SharePerm[]) => setSharePerms(checkServerFolder(folderPath), String(device), perms))
-ipcMain.handle('joinShare', (_event, code: string) => joinShare(String(code)))
+ipcMain.handle('joinShare', used('share-join', (_event, code: string) => joinShare(String(code))))
 ipcMain.handle('getAvatar', (_event, name: string, kind: 'avatar' | 'body', size: number) => getAvatar(String(name), kind === 'body' ? 'body' : 'avatar', Number(size)))
 ipcMain.handle('getAccount', () => getAccount())
 ipcMain.handle('loginProviders', () => loginProviders())
-ipcMain.handle('login', (_event, provider: string) => login(String(provider)))
+ipcMain.handle('login', used('login', (_event, provider: string) => login(String(provider))))
 ipcMain.handle('cancelLogin', () => cancelLogin())
 ipcMain.handle('logout', () => logout())
 ipcMain.handle('deleteAccount', () => deleteAccount())
@@ -388,12 +391,12 @@ async function startWithChecks(target: string, report: (p: Progress) => void): P
 setStarter((f) => startWithChecks(f, () => undefined))
 startDiscordNotifications() // 서버 켜짐·꺼짐·튕김·접속을 내 디스코드 채널에 알려 준다 (서버마다 웹후크를 붙여 넣은 경우만)
 ipcMain.handle('getDiscordHook', (_event, folderPath: string) => getDiscordHook(checkServerFolder(folderPath)))
-ipcMain.handle('setDiscordHook', (_event, folderPath: string, patch: Record<string, unknown>) =>
+ipcMain.handle('setDiscordHook', used('discord', (_event, folderPath: string, patch: Record<string, unknown>) =>
   setDiscordHook(checkServerFolder(folderPath), {
     ...(typeof patch?.url === 'string' && { url: patch.url }),
     ...Object.fromEntries(DISCORD_KINDS.filter((k) => typeof patch?.[k] === 'boolean').map((k) => [k, patch[k] as boolean]))
   })
-)
+))
 ipcMain.handle('testDiscordHook', (_event, folderPath: string) => testDiscordHook(checkServerFolder(folderPath)))
 ipcMain.handle('autoFixStart', (event, folderPath: string) => {
   const target = checkServerFolder(folderPath)
@@ -468,12 +471,12 @@ ipcMain.handle('getDomain', async (_event, folderPath: string) => {
     return null
   }
 })
-ipcMain.handle('claimDomain', async (_event, folderPath: string, name: string) => {
+ipcMain.handle('claimDomain', used('domain', async (_event, folderPath: string, name: string) => {
   const target = checkServerFolder(folderPath)
   const host = await claimDomain(target, String(name))
   applyDomain(target) // 켜져 있으면 접속 주소를 바로 새 이름으로
   return host
-})
+}))
 // 맥: 새 버전을 직접 받는 페이지 (주소는 이 하나만 연다)
 ipcMain.handle('openReleasePage', () => shell.openExternal('https://github.com/rlaxodbs1723-prog/mc-server-manager/releases/latest'))
 ipcMain.handle('releaseDomain', async (_event, folderPath: string) => {
@@ -484,7 +487,7 @@ ipcMain.handle('releaseDomain', async (_event, folderPath: string) => {
 })
 ipcMain.handle('getMemoryRange', () => memoryRange())
 ipcMain.handle('recheckInvite', (_event, folderPath: string) => recheckInvite(checkServerFolder(folderPath)))
-ipcMain.handle('useTunnel', (_event, folderPath: string) => useTunnel(checkServerFolder(folderPath)))
+ipcMain.handle('useTunnel', used('tunnel', (_event, folderPath: string) => useTunnel(checkServerFolder(folderPath))))
 ipcMain.handle('getStats', (_event, folderPath: string) => getStats(checkServerFolder(folderPath)))
 ipcMain.handle('getManageInfo', (_event, folderPath: string) => getManageInfo(checkServerFolder(folderPath)))
 ipcMain.handle('getPlayerHistory', (_event, folderPath: string) => getPlayerHistory(checkServerFolder(folderPath)))
@@ -513,14 +516,14 @@ ipcMain.handle('resetWorld', (_event, folderPath: string, keepPacks?: boolean) =
   return withLock(target, '월드 리셋', () => resetWorld(target, keepPacks !== false))
 })
 ipcMain.handle('listBackups', (_event, folderPath: string) => listBackups(checkServerFolder(folderPath)))
-ipcMain.handle('createBackup', (_event, folderPath: string) => {
+ipcMain.handle('createBackup', used('backup', (_event, folderPath: string) => {
   const target = checkServerFolder(folderPath)
   return withLock(target, '백업', () => createBackup(target))
-})
-ipcMain.handle('restoreBackup', (_event, folderPath: string, id: string) => {
+}))
+ipcMain.handle('restoreBackup', used('restore', (_event, folderPath: string, id: string) => {
   const target = checkServerFolder(folderPath)
   return withLock(target, '백업 되돌리기', () => restoreBackup(target, String(id)))
-})
+}))
 ipcMain.handle('deleteBackup', (_event, folderPath: string, id: string) => {
   const target = checkServerFolder(folderPath)
   return withLock(target, '백업 삭제', () => deleteBackup(target, String(id))) // 되돌리는 중인 백업을 지우지 않게
@@ -553,9 +556,9 @@ ipcMain.handle('deleteBugReport', async (_event, id: string) => {
 ipcMain.handle('getInbox', (_event, fresh?: boolean) => getInbox(!!fresh))
 ipcMain.handle('refreshBugReplies', () => checkBugReplies(() => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('bugReplies'))))
 ipcMain.handle('bugLogPreview', (_event, folderPath: string) => buildBugLog(checkServerFolder(folderPath)))
-ipcMain.handle('sendBugReport', (_event, title: string, details: string, files: string[], logFolder?: string) =>
+ipcMain.handle('sendBugReport', used('bugreport', (_event, title: string, details: string, files: string[], logFolder?: string) =>
   sendBugReport(String(title ?? ''), String(details ?? ''), Array.isArray(files) ? files.slice(0, 10).map(String) : [], logFolder ? checkServerFolder(String(logFolder)) : undefined)
-)
+))
 ipcMain.handle('pickBugFiles', (event) => pickBugFiles(BrowserWindow.fromWebContents(event.sender)))
 ipcMain.handle('bugFileInfo', (_event, file: string) => bugFileInfo(String(file)))
 ipcMain.handle('openCrashReport', (_event, folderPath: string, reportPath: string) => {
@@ -563,7 +566,7 @@ ipcMain.handle('openCrashReport', (_event, folderPath: string, reportPath: strin
   const file = resolve(String(reportPath))
   if (file.startsWith(dir + sep) && file.endsWith('.txt')) return shell.openPath(file).then(() => undefined)
 })
-ipcMain.handle('installModById', (_event, folderPath: string, modId: string) => mods.installById(checkServerFolder(folderPath), String(modId)))
+ipcMain.handle('installModById', used('mod', (_event, folderPath: string, modId: string) => mods.installById(checkServerFolder(folderPath), String(modId))))
 ipcMain.handle('disableDatapack', (_event, folderPath: string, name: string) => disableDatapack(checkServerFolder(folderPath), String(name)))
 ipcMain.handle('hasCurseForgeKey', () => hasCurseForgeKey())
 ipcMain.handle('removeCurseForgeKey', () => removeCurseForgeKey())
@@ -631,10 +634,10 @@ ipcMain.handle('modKinds', (_event, folderPath: string) => mods.modKinds(checkSe
 ipcMain.handle('searchMods', (_event, folderPath: string, query: string, page?: number, site?: string, part?: ModPart) =>
   mods.inPart(part, () => mods.search(checkServerFolder(folderPath), String(query ?? ''), Number(page) || 0, siteOf(site)))
 )
-ipcMain.handle('installMod', (_event, folderPath: string, projectId: string, part?: ModPart) => {
+ipcMain.handle('installMod', used('mod', (_event, folderPath: string, projectId: string, part?: ModPart) => {
   const target = checkServerFolder(folderPath)
   return withLock(target, '모드 설치', () => mods.inPart(part, () => mods.install(target, String(projectId))))
-})
+}))
 ipcMain.handle('listDatapacks', (_event, folderPath: string) => datapacks.list(checkServerFolder(folderPath)))
 ipcMain.handle('identifyDatapacks', (_event, folderPath: string) => datapacks.identify(checkServerFolder(folderPath)).catch(() => null))
 ipcMain.handle('searchDatapacks', (_event, folderPath: string, query: string, page: number, site?: string) =>
@@ -657,9 +660,9 @@ ipcMain.handle('setModVersion', (_event, folderPath: string, fileName: string, v
   const target = checkServerFolder(folderPath)
   return withLock(target, '모드 버전 바꾸기', () => mods.inPart(part, () => mods.setVersion(target, String(fileName), String(versionId))))
 })
-ipcMain.handle('addModFile', (_event, folderPath: string, file: string, part?: ModPart) =>
+ipcMain.handle('addModFile', used('mod', (_event, folderPath: string, file: string, part?: ModPart) =>
   mods.inPart(part, () => mods.addFile(checkServerFolder(folderPath), String(file)))
-)
+))
 ipcMain.handle('exportClientPack', (event, folderPath: string, format: string) =>
   mods.exportClientPack(checkServerFolder(folderPath), format === 'zip' ? 'zip' : 'mrpack', BrowserWindow.fromWebContents(event.sender))
 )
@@ -754,6 +757,7 @@ app.whenReady().then(() => {
   initShareClient()
   void refreshAccount() // 저장된 로그인이 아직 살아 있는지
   trackUsage('open')
+  trackUsage(`ver-${app.getVersion()}`)
   // 버그 제보 답장: 켜고 1분 뒤, 그 뒤로 30분마다 묻는다
   const replies = (): void => void checkBugReplies(() => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('bugReplies')))
   setTimeout(replies, 60_000)

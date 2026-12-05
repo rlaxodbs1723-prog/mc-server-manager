@@ -59,47 +59,76 @@ async function accounts() {
   return res.json()
 }
 
-// 앱이 보내는 사용 기록: app-open(앱 켜기) · app-create-<종류>(서버 만들기) · app-start-<종류>(서버 켜기)
+// 앱이 보내는 사용 기록: app-open(앱 켜기) · app-ver-<버전> · app-create-<종류>(서버 만들기) · app-start-<종류>(서버 켜기) · app-feature-<기능>
+// 사이트 방문(/, /download 등)과 유입 경로·나라도 같이 받는다
 async function usage() {
   if (!fs.existsSync(goatFile)) throw new Error('GoatCounter 토큰 파일이 없어요 (~/.cubepanel-goatcounter-token)')
   const token = fs.readFileSync(goatFile, 'utf8').trim()
+  const api = async (p, q) => {
+    const res = await fetch(`https://cubepanel.goatcounter.com/api/v0/${p}?${q}`, { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } })
+    if (!res.ok) throw new Error(`GoatCounter 응답 ${res.status}`)
+    return res.json()
+  }
+  const range = (start, end, extra = {}) => new URLSearchParams({ start: start.toISOString(), end: end.toISOString(), ...extra })
   const hits = async (start, end) => {
     const out = []
     let exclude = []
     // 한 번에 100개까지라, 더 있으면 받은 것을 빼고 이어서 받는다
-    for (let i = 0; i < 5; i++) {
-      const q = new URLSearchParams({ start: start.toISOString(), end: end.toISOString(), limit: '100', daily: 'true' })
+    for (let i = 0; i < 8; i++) {
+      const q = range(start, end, { limit: '100', daily: 'true' })
       for (const id of exclude) q.append('exclude_paths', String(id))
-      const res = await fetch(`https://cubepanel.goatcounter.com/api/v0/stats/hits?${q}`, { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } })
-      if (!res.ok) throw new Error(`GoatCounter 응답 ${res.status}`)
-      const j = await res.json()
+      const j = await api('stats/hits', q)
       out.push(...(j.hits ?? []))
       if (!j.more) break
       exclude = out.map((h) => h.path_id)
     }
-    return out.filter((h) => String(h.path).startsWith('app-'))
+    return out
   }
   const now = new Date()
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const from30 = new Date(midnight - 29 * 86400_000)
+  const [today, all, refs, locs] = await Promise.all([
+    hits(midnight, now),
+    hits(from30, now),
+    api('stats/toprefs', range(from30, now, { limit: '20' })),
+    api('stats/locations', range(from30, now, { limit: '10' }))
+  ])
+  const app = all.filter((h) => String(h.path).startsWith('app-'))
+  const site = all.filter((h) => String(h.path).startsWith('/'))
   const sum = (list, prefix) => list.filter((h) => h.path.startsWith(prefix)).reduce((n, h) => n + (h.count ?? 0), 0)
-  const today = await hits(midnight, now)
-  const days14 = await hits(new Date(midnight - 13 * 86400_000), now)
-  // 날짜별 서버 켜기
-  const perDay = {}
-  for (const h of days14.filter((x) => x.path.startsWith('app-start-')))
-    for (const st of h.stats ?? []) perDay[st.day] = (perDay[st.day] ?? 0) + (st.daily ?? 0)
-  // 오늘 켠 서버 종류별
-  const bySoftware = today
-    .filter((h) => h.path.startsWith('app-start-') && h.count)
-    .map((h) => [h.path.slice('app-start-'.length), h.count])
-    .sort((a, b) => b[1] - a[1])
+  // 날짜별 (30일)
+  const perDay = (list, prefix) => {
+    const m = {}
+    for (let t = from30.getTime(); t <= midnight.getTime(); t += 86400_000) {
+      const d = new Date(t)
+      m[`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`] = 0
+    }
+    for (const h of list.filter((x) => x.path === prefix || x.path.startsWith(prefix))) for (const st of h.stats ?? []) if (st.day in m) m[st.day] += st.daily ?? 0
+    return Object.entries(m)
+  }
+  const group = (prefix) =>
+    app
+      .filter((h) => h.path.startsWith(prefix) && h.count)
+      .map((h) => [h.path.slice(prefix.length), h.count])
+      .sort((a, b) => b[1] - a[1])
   return {
-    startsToday: sum(today, 'app-start-'),
-    opensToday: sum(today, 'app-open'),
-    createsToday: sum(today, 'app-create-'),
-    starts14d: sum(days14, 'app-start-'),
-    bySoftware,
-    daily: Object.entries(perDay).sort()
+    startsToday: sum(today.filter((h) => h.path.startsWith('app-')), 'app-start-'),
+    opensToday: sum(today.filter((h) => h.path.startsWith('app-')), 'app-open'),
+    createsToday: sum(today.filter((h) => h.path.startsWith('app-')), 'app-create-'),
+    starts30d: sum(app, 'app-start-'),
+    opens30d: sum(app, 'app-open'),
+    creates30d: sum(app, 'app-create-'),
+    visits30d: site.reduce((n, h) => n + (h.count ?? 0), 0),
+    opensDaily: perDay(app, 'app-open'),
+    startsDaily: perDay(app, 'app-start-'),
+    visitsDaily: perDay(site, '/'),
+    startsBy: group('app-start-'),
+    createsBy: group('app-create-'),
+    versions: group('app-ver-').sort((a, b) => b[0].localeCompare(a[0], undefined, { numeric: true })),
+    features: group('app-feature-'),
+    pages: site.filter((h) => h.count).map((h) => [h.path, h.count]).sort((a, b) => b[1] - a[1]).slice(0, 12),
+    refs: (refs.stats ?? []).filter((r) => r.name && !/cubepanel\.(kr|netlify)/.test(r.name)).map((r) => [r.name, r.count]).slice(0, 12),
+    countries: (locs.stats ?? []).map((r) => [r.name, r.count])
   }
 }
 
@@ -173,6 +202,15 @@ function bars(points, color) {
   return out + '</svg>'
 }
 
+// 이름·숫자 목록 + 막대
+const FEATURE = { share: '서버 공유 코드 만들기', 'share-join': '공유받기(코드 입력)', login: '로그인 시도', discord: '디스코드 알림 설정', tunnel: '터널로 열기', backup: '백업 만들기', restore: '백업 되돌리기', bugreport: '버그 제보', mod: '모드 설치', domain: '이름 주소 정하기' }
+function list(rows, color, empty = '아직 기록이 없어요.') {
+  if (!rows.length) return '<p style="color:var(--t3);font-size:13px;margin:0">' + empty + '</p>'
+  const top = Math.max(1, ...rows.map((r) => r[1]))
+  const total = rows.reduce((n, r) => n + r[1], 0)
+  return '<table>' + rows.map((r) => '<tr><td>' + esc(r[0]) + '</td><td class="n">' + fmt(r[1]) + '</td><td class="n" style="color:var(--t3);width:48px">' + Math.round((r[1] / total) * 100) + '%</td><td style="width:35%"><div class="bar" style="background:' + color + ';width:' + (r[1] / top) * 100 + '%"></div></td></tr>').join('') + '</table>'
+}
+
 function render(d) {
   $('#at').textContent = new Date(d.at).toLocaleString('ko-KR') + ' 기준'
   const D = d.downloads, A = d.accounts, U = d.usage
@@ -183,18 +221,31 @@ function render(d) {
   h += A.error ? '' : tile('로그인 계정', fmt(A.accounts), 'Discord ' + fmt(A.byProvider?.discord) + ' · Google ' + fmt(A.byProvider?.google), true)
   h += A.error ? '' : tile('오늘 새 가입', fmt(A.new1d), '최근 7일 ' + fmt(A.new7d))
   h += A.error ? '' : tile('로그인 중인 기기', fmt(A.loggedInDevices), '계정 ' + fmt(A.loggedInAccounts) + '명')
-  h += U.error ? '' : tile('오늘 서버 켠 횟수', fmt(U.startsToday), '최근 14일 ' + fmt(U.starts14d), true)
-  h += U.error ? '' : tile('오늘 앱 켠 횟수', fmt(U.opensToday), '새로 만든 서버 ' + fmt(U.createsToday))
+  h += U.error ? '' : tile('오늘 서버 켠 횟수', fmt(U.startsToday), '최근 30일 ' + fmt(U.starts30d), true)
+  h += U.error ? '' : tile('오늘 앱 켠 횟수', fmt(U.opensToday), '최근 30일 ' + fmt(U.opens30d))
+  h += U.error ? '' : tile('오늘 새로 만든 서버', fmt(U.createsToday), '최근 30일 ' + fmt(U.creates30d))
+  h += U.error ? '' : tile('사이트 방문 (30일)', fmt(U.visits30d), '하루 평균 ' + fmt(Math.round(U.visits30d / 30)))
   h += '</div>'
 
-  h += '<h2>날짜별 서버 켠 횟수 (최근 14일)</h2><div class="card">'
-  if (U.error) h += '<p class="err">' + esc(U.error) + '</p>'
+  if (U.error) h += '<h2>앱 사용</h2><div class="card"><p class="err">' + esc(U.error) + '</p></div>'
   else {
-    h += bars(U.daily, 'var(--violet)')
-    if (U.bySoftware.length) h += '<div class="legend" style="flex-wrap:wrap">오늘: ' + U.bySoftware.map((x) => '<span>' + esc(x[0]) + ' ' + fmt(x[1]) + '</span>').join('') + '</div>'
-    h += '<p style="color:var(--t3);font-size:12.5px;margin:8px 0 0">익명 사용 통계 기준이에요. 통계 보내기를 끈 사용자는 빠져 있어요.</p>'
+    const note = '<p style="color:var(--t3);font-size:12.5px;margin:8px 0 0">익명 사용 통계 기준이에요. 통계 보내기를 끈 사용자는 빠져 있어요.</p>'
+    h += '<h2>날짜별 앱 켠 횟수 (최근 30일)</h2><div class="card">' + bars(U.opensDaily, 'var(--blue)') + note + '</div>'
+    h += '<h2>날짜별 서버 켠 횟수 (최근 30일)</h2><div class="card">' + bars(U.startsDaily, 'var(--violet)') + '</div>'
+    h += '<div class="row2">'
+    h += '<div><h2>켠 서버 종류 (30일)</h2><div class="card">' + list(U.startsBy, 'var(--violet)') + '</div></div>'
+    h += '<div><h2>만든 서버 종류 (30일)</h2><div class="card">' + list(U.createsBy, 'var(--green)') + '</div></div>'
+    h += '</div><div class="row2">'
+    h += '<div><h2>기능 사용 (30일, 누른 횟수)</h2><div class="card">' + list(U.features.map((x) => [FEATURE[x[0]] ?? x[0], x[1]]), 'var(--blue)', '1.3.4부터 모여요.') + '</div></div>'
+    h += '<div><h2>쓰는 앱 버전 (30일, 앱 켠 횟수)</h2><div class="card">' + list(U.versions.map((x) => ['v' + x[0], x[1]]), 'var(--blue)', '1.3.4부터 모여요.') + '</div></div>'
+    h += '</div>'
+    h += '<h2>날짜별 사이트 방문 (최근 30일)</h2><div class="card">' + bars(U.visitsDaily, 'var(--green)') + '</div>'
+    h += '<div class="row2">'
+    h += '<div><h2>유입 경로 (30일)</h2><div class="card">' + list(U.refs, 'var(--green)') + '<p style="color:var(--t3);font-size:12.5px;margin:8px 0 0">?ref= 꼬리표도 여기에 보여요. 앱 기록이 섞여 있어 직접 입력·앱은 뺐어요.</p></div></div>'
+    h += '<div><h2>많이 본 페이지 (30일)</h2><div class="card">' + list(U.pages, 'var(--green)') + '</div>'
+    h += '<h2>나라 (30일, 앱 포함)</h2><div class="card">' + list(U.countries, 'var(--violet)') + '</div></div>'
+    h += '</div>'
   }
-  h += '</div>'
 
   h += '<div class="row2">'
   // 다운로드

@@ -2,6 +2,10 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8" />
+<script>
+  // 예전 주소(craftpanel.kro.kr 등)로 들어오면 새 주소로 보낸다
+  if (/kro\.kr$|github\.io$|netlify\.app$/.test(location.hostname)) location.replace('https://cubepanel.kr/privacy' + (location.search || '?ref=old') + location.hash)
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>개인정보 처리방침 - MC CubePanel</title>
 <meta name="description" content="MC CubePanel이 어떤 정보를 왜 쓰고, 얼마나 보관하는지 알려 드려요." />

@@ -2,6 +2,10 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8" />
+<script>
+  // 예전 주소(craftpanel.kro.kr 등)로 들어오면 새 주소로 보낸다
+  if (/kro\.kr$|github\.io$|netlify\.app$/.test(location.hostname)) location.replace('https://cubepanel.kr/download' + (location.search || '?ref=old') + location.hash)
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>다운로드 - MC CubePanel</title>
 <meta name="description" content="MC CubePanel 받기. 윈도우·맥에서 보안 경고가 뜰 때 어떻게 하는지 알려 드려요." />
