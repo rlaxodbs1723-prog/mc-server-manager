@@ -178,6 +178,7 @@ button:disabled { cursor: default; }
 .titlebar.mac { padding-left: 84px; padding-right: 8px; } /* 신호등 버튼 자리 */
 .titlebar .brand { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--text-2); }
 .titlebar .brand .logo { width: 20px; height: 20px; display: block; flex-shrink: 0; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08); border-radius: 5px; }
+.titlebar .brand .ver { font-size: 11.5px; font-weight: 600; color: var(--text-3); margin-left: -2px; }
 .win-buttons { display: flex; height: 100%; }
 .win-buttons button { width: 46px; height: 100%; display: grid; place-items: center; color: var(--text-2); transition: background 0.12s; }
 .win-buttons button:hover { background: var(--surface-2); color: var(--text); }

@@ -2310,5 +2310,6 @@
  "이 제보를 지울까요?": "Delete this report?",
  "내 제보 목록에서 빠지고, 더 이상 답장을 받을 수 없어요.": "It will be removed from your reports and you will no longer get replies.",
  "이 기능을 사용하려면 로그인이 필요해요": "Sign in to use this feature",
- "로그인은 사용자를 확인하는 데만 써요. 비밀번호는 CubePanel이 받지 않아요.": "Signing in is only used to identify you. CubePanel never sees your password."
+ "로그인은 사용자를 확인하는 데만 써요. 비밀번호는 CubePanel이 받지 않아요.": "Signing in is only used to identify you. CubePanel never sees your password.",
+ "개발용": "Dev"
 }

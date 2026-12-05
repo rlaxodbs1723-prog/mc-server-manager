@@ -61,6 +61,7 @@ export default function TitleBar() {
           <rect x="54" y="80" width="28" height="6" rx="3" fill="#5b6270" />
         </svg>
         MC CubePanel
+        <span className="ver">{import.meta.env.DEV ? '개발용' : `v${__APP_VERSION__}`}</span>
       </div>
       {down && (
         <span className="site-down" title="이 사이트가 지금 응답하지 않아요. 앱 문제가 아니라 사이트 문제라서 잠시 뒤에 알아서 다시 돼요. 그동안 검색·설치가 안 되거나 아이콘이 안 보일 수 있어요.">
