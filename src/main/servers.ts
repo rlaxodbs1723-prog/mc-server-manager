@@ -16,7 +16,7 @@ import {
   type ServerSettings,
   type Software
 } from '../shared-types'
-import { downloadFile } from './download'
+import { downloadFile, renameWhenFree } from './download'
 import { ensureJava } from './java'
 import { installLoader, launchTarget, needsVanillaJar } from './loaders'
 import { readProperties, writeProperties } from './properties'
@@ -57,7 +57,9 @@ const DEFAULTS_BY_VERSION: Record<string, string>[] = [
   // 3: 스폰 보호는 끈다 (켜져 있으면 처음 온 사람이 스폰 근처에서 블록을 못 부숴서 서버가 고장난 줄 안다)
   { 'spawn-protection': '0' },
   // 4: 보이는 거리는 16 (바닐라 기본 10은 멀리 안 보여서 답답하다. 직접 바꿔 둔 값은 그대로 둔다)
-  { 'view-distance': '16' }
+  { 'view-distance': '16' },
+  // 5: 명령 블록은 켜 둔다 (꺼져 있으면 "명령 블록이 안 돼요"로 헤매는 사람이 많다. 쓰려면 OP 권한이 있어야 해서 안전하다)
+  { 'enable-command-block': 'true' }
 ]
 
 export function applyDefaultsOnce(info: ServerInfo): void {
@@ -422,7 +424,7 @@ export async function changeVersion(folderPath: string, mcVersion: string, loade
           if (/^(forge|minecraftforge).*\.jar$/i.test(f) && !/installer/i.test(f) && !f.includes(`${mcVersion}-${loaderVersion}`)) fs.rmSync(path.join(folderPath, f), { force: true })
       }
     }
-    if (fs.existsSync(newJar)) fs.renameSync(newJar, path.join(folderPath, 'server.jar'))
+    if (fs.existsSync(newJar)) await renameWhenFree(newJar, path.join(folderPath, 'server.jar'))
   } finally {
     fs.rmSync(newJar, { force: true })
   }

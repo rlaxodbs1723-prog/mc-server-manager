@@ -29,7 +29,7 @@ interface Section {
 // 월드와 관련된 설정 (맵 탭에서 보여 준다): 월드의 규칙·범위·거리. 서버 설정 창에는 없다
 export const WORLD_FIELDS: Field[] = [
   { key: 'pvp', label: '플레이어끼리 공격(PvP)', type: 'bool', def: true, legacy: true },
-  { key: 'enable-command-block', label: '명령 블록 사용', desc: '명령 블록을 설치하고 작동시킬 수 있어요.', type: 'bool', def: false, legacy: true },
+  { key: 'enable-command-block', label: '명령 블록 사용', desc: '명령 블록을 설치하고 작동시킬 수 있어요.', type: 'bool', def: true, legacy: true },
   { key: 'spawn-animals', label: '동물 생성', type: 'bool', def: true, legacy: true },
   { key: 'spawn-npcs', label: '주민 생성', type: 'bool', def: true, legacy: true },
   { key: 'allow-nether', label: '네더 허용', type: 'bool', def: true, legacy: true },

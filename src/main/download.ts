@@ -72,6 +72,29 @@ export function downloadFile(task: DownloadTask): Promise<void> {
   return p
 }
 
+// 다 받은 파일을 제자리로 옮길 때, 윈도우 보안(백신·실시간 검사)이 새 파일을 잠깐 붙들고 있으면 EPERM/EBUSY로 실패한다.
+// 몇 초 동안 다시 해 보고, 그래도 안 되면 복사해서 옮긴다 (처음부터 다시 받지 않는다)
+export async function renameWhenFree(from: string, to: string): Promise<void> {
+  let last: unknown
+  for (let i = 0; i < 12; i++) {
+    try {
+      fs.renameSync(from, to)
+      return
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code
+      if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') throw e
+      last = e
+      await new Promise((r) => setTimeout(r, 250 + i * 150))
+    }
+  }
+  try {
+    fs.copyFileSync(from, to)
+    fs.rmSync(from, { force: true })
+  } catch {
+    throw last
+  }
+}
+
 async function downloadOnce({ url, dest, sha1, sha256, onBytes, headers = HEADERS }: DownloadTask): Promise<void> {
   if (await isValid(dest, sha1, sha256)) return
   fs.mkdirSync(path.dirname(dest), { recursive: true })
@@ -104,7 +127,7 @@ async function downloadOnce({ url, dest, sha1, sha256, onBytes, headers = HEADER
       })
       await pipeline(Readable.fromWeb(res.body as ReadableStream), counter, fs.createWriteStream(tmp))
       if (!(await matches(tmp, sha1, sha256))) throw new Error(`받은 파일이 손상됐어요 (체크섬 불일치): ${url}`)
-      fs.renameSync(tmp, dest)
+      await renameWhenFree(tmp, dest)
       return
     } catch (e) {
       fs.rmSync(tmp, { force: true })

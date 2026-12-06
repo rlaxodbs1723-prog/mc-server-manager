@@ -5,7 +5,7 @@ import { CancelledError, isCancelled, throwIfCancelled, watchProcess } from './c
 import path from 'path'
 import { spawn } from 'child_process'
 import type { LoaderVersion, Software } from '../shared-types'
-import { downloadFile, fetchWithTimeout } from './download'
+import { downloadFile, fetchWithTimeout, renameWhenFree } from './download'
 
 const PAPER_API = 'https://fill.papermc.io/v3/projects/paper'
 const PURPUR_API = 'https://api.purpurmc.org/v2/purpur'
@@ -188,7 +188,7 @@ async function downloadReplacing(task: Parameters<typeof downloadFile>[0]): Prom
   fs.rmSync(tmp, { force: true })
   try {
     await downloadFile({ ...task, dest: tmp })
-    fs.renameSync(tmp, task.dest)
+    await renameWhenFree(tmp, task.dest)
   } finally {
     fs.rmSync(tmp, { force: true })
   }

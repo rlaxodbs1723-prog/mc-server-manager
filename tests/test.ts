@@ -217,6 +217,7 @@ async function quick(): Promise<void> {
     applyDefaultsOnce(info as never)
     const p = readProperties(dir)
     expect(p['spawn-protection'] === '0' && p['view-distance'] === '16', `옛 서버에 기본값이 안 들어갔어요: ${JSON.stringify(p)}`)
+    expect(p['enable-command-block'] === 'true', `명령 블록이 기본으로 안 켜졌어요: ${JSON.stringify(p)}`)
     fs.rmSync(dir, { recursive: true, force: true })
   })
   await check('이번 변경: 배드락 서버에는 속도 확인(tick) 명령을 보내지 않는다 / 앱이 보낸 명령의 오류 답만 가린다', () => {
