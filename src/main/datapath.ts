@@ -3,4 +3,5 @@
 import { app } from 'electron'
 import path from 'path'
 
-app.setPath('userData', path.join(app.getPath('appData'), 'mc-server-manager'))
+// MCSM_USER_DATA: 시험용 (켜져 있는 앱과 데이터·중복 실행 잠금이 겹치지 않게 다른 폴더를 쓴다)
+app.setPath('userData', process.env.MCSM_USER_DATA || path.join(app.getPath('appData'), 'mc-server-manager'))

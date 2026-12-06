@@ -21,7 +21,7 @@ import { ensureJava } from './java'
 import { installLoader, launchTarget, needsVanillaJar } from './loaders'
 import { readProperties, writeProperties } from './properties'
 import { getVersionMeta, type VersionMeta } from './mojang'
-import { startInvite } from './invite'
+import { prepareVoiceTunnel, startInvite } from './invite'
 import { autoBackupBeforeStart, backupRoot, createBackup, listBackups } from './backup'
 import { assertFree } from './lock'
 import { assertWorldFits, importWorld } from './worldimport'
@@ -111,7 +111,7 @@ export function memoryRange(): { minMb: number; maxMb: number; totalMb: number; 
 // 다른 서버가 쓰는 포트와 겹치지 않는 첫 포트 (자바는 25565부터, 배드락은 19132부터). 서버를 만들 때 자동으로 정한다
 // 배드락은 IPv6용으로 바로 다음 포트도 쓰므로 둘 다 비어 있어야 한다
 function freePort(bedrock = false): number {
-  const used = new Set(listServers().flatMap((s) => (s.software === 'bedrock' ? [serverPort(s.folderPath), serverPort(s.folderPath) + 1] : [serverPort(s.folderPath)])))
+  const used = new Set(listServers(true).flatMap((s) => (s.software === 'bedrock' ? [serverPort(s.folderPath), serverPort(s.folderPath) + 1] : [serverPort(s.folderPath)])))
   let port = bedrock ? BEDROCK_PORT : 25565
   while ((used.has(port) || (bedrock && used.has(port + 1))) && port < 65534) port += bedrock ? 2 : 1
   return port
@@ -243,7 +243,7 @@ async function importExisting(options: CreateServerOptions, report: (p: Progress
   fs.writeFileSync(path.join(folderPath, INFO_FILE), JSON.stringify(info, null, 2))
   // 원래 쓰던 포트를 다른 서버가 이미 쓰고 있으면 겹치지 않는 포트로 바꾼다
   const mine = serverPort(folderPath)
-  if (listServers().some((s) => s.folderPath !== folderPath && serverPort(s.folderPath) === mine)) writeProperties(folderPath, { 'server-port': String(freePort()) })
+  if (listServers(true).some((s) => s.folderPath !== folderPath && serverPort(s.folderPath) === mine)) writeProperties(folderPath, { 'server-port': String(freePort()) })
   fs.rmSync(path.join(folderPath, CREATING_FILE), { force: true })
   report({ message: '완료' })
   return info
@@ -524,6 +524,7 @@ export async function startServerAt(folderPath: string, report: (p: Progress) =>
   const userArgs = parseJavaArgs(info.javaArgs ?? '')
   // 자바 최적화(Aikar's flags)는 G1 전용이라, 사용자가 다른 GC를 고르면 같이 넣지 않는다 (둘 다 넣으면 자바가 켜지지 않는다)
   const aikar = info.optimizeFlags && !picksGc(userArgs)
+  await prepareVoiceTunnel(folderPath) // 보이스챗 모드가 있고 터널을 쓰면, 음성용 터널을 먼저 만든다 (설정은 켤 때 읽힌다)
   const memArgs = info.optimizeFlags ? [`-Xms${mem}M`, `-Xmx${mem}M`, ...(aikar ? aikarFlags(mem) : [])] : [`-Xmx${mem}M`, `-Xms${Math.min(1024, mem)}M`]
   await startServer(folderPath, {
     java,
@@ -547,6 +548,30 @@ export function setServerOrder(folderPaths: string[]): void {
   fs.writeFileSync(orderFile(), JSON.stringify(folderPaths.map((p) => path.basename(String(p)))))
 }
 
+// 마지막 백업 시각. 백업 폴더가 바뀌지 않았으면(백업을 만들거나 지우면 폴더 시각이 바뀐다) 전에 읽은 값을 쓴다.
+// 백업이 수백 개여도 목록을 새로 읽을 때마다 전부 열어 보지 않는다
+function lastBackupAtOf(folderPath: string): number | null {
+  let stamp = -1
+  try {
+    stamp = fs.statSync(backupRoot(folderPath)).mtimeMs
+  } catch {
+    // 백업 폴더가 없다
+  }
+  const hit = lastBackupCache.get(folderPath)
+  if (hit && hit.stamp === stamp) return hit.at
+  const all = listBackups(folderPath)
+  const at = all[0]?.createdAt ?? null
+  // 만드는 중인 백업(정보 파일이 아직 없다)이 있으면 곧 달라지니 기억해 두지 않는다
+  let dirs = 0
+  try {
+    dirs = fs.readdirSync(backupRoot(folderPath)).length
+  } catch {
+    // 없다
+  }
+  if (all.length >= dirs) lastBackupCache.set(folderPath, { stamp, at })
+  return at
+}
+
 // 모드·플러그인 수 (모드를 못 쓰는 서버면 null)
 function countMods(folderPath: string, software: Software): number | null {
   // 하이브리드(Arclight)는 모드 수를 센다 (목록 줄이 짧아서 하나만 보여 준다)
@@ -560,7 +585,10 @@ function countMods(folderPath: string, software: Software): number | null {
   }
 }
 
-export function listServers(): ServerListItem[] {
+// 가볍게(light): 아이콘·모드 수·마지막 백업(폴더를 읽어야 해서 느리다)은 빼고 돌려준다.
+// 앱 안에서 주기적으로 돌거나 포트·자동 시작만 볼 때 쓴다. 화면에 보이는 목록만 전부 채운다
+const lastBackupCache = new Map<string, { stamp: number; at: number | null }>()
+export function listServers(light = false): ServerListItem[] {
   const root = serversRoot()
   if (!fs.existsSync(root)) return []
   const list: ServerListItem[] = []
@@ -572,11 +600,11 @@ export function listServers(): ServerListItem[] {
         ...info,
         state: getState(folderPath),
         eulaAccepted: isEulaAccepted(folderPath),
-        icon: getServerIcon(folderPath),
+        icon: light ? null : getServerIcon(folderPath),
         startedAt: getStartedAt(folderPath),
         playerCount: getPlayers(folderPath).length,
-        modCount: countMods(folderPath, info.software ?? 'vanilla'),
-        lastBackupAt: listBackups(folderPath)[0]?.createdAt ?? null
+        modCount: light ? null : countMods(folderPath, info.software ?? 'vanilla'),
+        lastBackupAt: light ? null : lastBackupAtOf(folderPath)
       })
     } catch {
       // 정보 파일이 없거나 깨진 폴더는 건너뛴다
@@ -608,7 +636,7 @@ export function getSettings(folderPath: string): ServerSettings {
     worldExists: worldExists(folderPath),
     javaArgs: info.javaArgs ?? '',
     automation: { ...DEFAULT_AUTOMATION, ...info.automation },
-    otherAutoStart: listServers()
+    otherAutoStart: listServers(true)
       .filter((s) => s.folderPath !== folderPath && s.automation?.autoStart)
       .map((s) => ({ name: s.name, port: serverPort(s.folderPath) })),
     paper: info.software === 'paper' || info.software === 'purpur' ? readPaper(folderPath) : null

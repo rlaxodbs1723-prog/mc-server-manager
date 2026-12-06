@@ -1,6 +1,7 @@
 // 플레이어 초대: 서버가 켜지면 공유기 포트를 열고 접속 주소를 알려 주고, 꺼지면 포트를 닫는다.
 import type { InviteStatus, ServerEvent } from '../shared-types'
-import { getState, onServerEvent, serverPort } from './runner'
+import { appLog, getState, onServerEvent, serverPort } from './runner'
+import { notify } from './notify'
 import { HEADERS } from './download'
 import { closePort, isPrivate, localIPv4, openPort, publicIpFromWeb } from './upnp'
 import { isBedrockFolder } from './bedrock'
@@ -8,7 +9,7 @@ import { readProperties } from './properties'
 import fs from 'fs'
 import path from 'path'
 import { domainProblem, refreshDomain, setDomainOffline } from './domain'
-import { closeAllTunnels, closeTunnel, linkTunnel, openTunnel, tunnelLinked } from './tunnel'
+import { closeAllTunnels, closeTunnel, linkTunnel, markTunnelUsed, onTunnelHealth, openTunnel, tunnelLinked, wasTunnelUsed } from './tunnel'
 
 const status = new Map<string, InviteStatus>() // 서버 폴더 -> 초대 상태
 const openedPorts = new Map<string, number>() // 서버 폴더 -> 열어 둔 포트
@@ -32,19 +33,71 @@ function voicechatPort(folderPath: string, serverPort: number): number[] {
     for (const rel of ['config/voicechat/voicechat-server.properties', 'plugins/voicechat/voicechat-server.properties']) {
       const file = path.join(folderPath, rel)
       if (!fs.existsSync(file)) continue
-      const m = /^s*ports*=s*(-?d+)/m.exec(fs.readFileSync(file, 'utf8'))
+      const m = /^\s*port\s*=\s*(-?\d+)/m.exec(fs.readFileSync(file, 'utf8'))
       const p = m ? Number(m[1]) : 24454
       return p === -1 ? [serverPort] : p > 0 && p < 65536 ? [p] : []
     }
     for (const dir of ['mods', 'plugins']) {
       const d = path.join(folderPath, dir)
-      if (fs.existsSync(d) && fs.readdirSync(d).some((n) => /voicechat/i.test(n) && /.jar$/i.test(n))) return [24454]
+      if (fs.existsSync(d) && fs.readdirSync(d).some((n) => /voicechat/i.test(n) && /\.jar$/i.test(n))) return [24454]
     }
   } catch {
     // 읽지 못하면 열지 않는다
   }
   return []
 }
+// 보이스챗 음성은 UDP라 게임 터널(TCP)로는 친구에게 닿지 않는다. 터널을 연결해 둔 사람은 서버를 켜기 전에
+// 보이스챗 포트용 UDP 터널을 만들고, 모드 설정의 voice_host를 그 터널 주소로 맞춘다 (모드는 켤 때 설정을 읽어서 켜기 전에 해야 한다).
+// 터널을 안 쓰게 되면 예전에 넣은 터널 주소(voice_host)를 지운다. 사용자가 직접 넣은 다른 주소는 건드리지 않는다
+const VOICE_FILES = ['config/voicechat/voicechat-server.properties', 'plugins/voicechat/voicechat-server.properties']
+const isTunnelHost = (v: string): boolean => /\.(ply\.gg|playit\.gg|joinmc\.link)(:\d+)?$/i.test(v)
+function setVoiceHost(folderPath: string, host: string | null): void {
+  for (const rel of VOICE_FILES) {
+    const file = path.join(folderPath, rel)
+    if (!fs.existsSync(file)) continue
+    const text = fs.readFileSync(file, 'utf8')
+    const cur = /^\s*voice_host\s*=(.*)$/m.exec(text)?.[1].trim() ?? ''
+    if (host == null && !isTunnelHost(cur)) return
+    if (cur === (host ?? '')) return
+    const line = `voice_host=${host ?? ''}`
+    fs.writeFileSync(file, /^\s*voice_host\s*=.*$/m.test(text) ? text.replace(/^\s*voice_host\s*=.*$/m, line) : `${text.replace(/\s*$/, '')}\n${line}\n`)
+    return
+  }
+  // 보이스챗 모드를 넣고 처음 켜는 서버: 설정 파일이 아직 없다. 주소만 적은 파일을 만들어 두면 모드가 나머지 기본값을 채운다
+  if (host == null) return
+  for (const dir of ['mods', 'plugins']) {
+    const d = path.join(folderPath, dir)
+    if (!fs.existsSync(d) || !fs.readdirSync(d).some((n) => /voicechat/i.test(n) && /\.jar$/i.test(n))) continue
+    const file = path.join(folderPath, dir === 'mods' ? 'config' : 'plugins', 'voicechat', 'voicechat-server.properties')
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, `voice_host=${host}\n`)
+    return
+  }
+}
+function voiceHostIsTunnel(folderPath: string): boolean {
+  for (const rel of VOICE_FILES) {
+    try {
+      const m = /^\s*voice_host\s*=(.*)$/m.exec(fs.readFileSync(path.join(folderPath, rel), 'utf8'))
+      if (m) return isTunnelHost(m[1].trim())
+    } catch {
+      // 파일 없음
+    }
+  }
+  return false
+}
+export async function prepareVoiceTunnel(folderPath: string): Promise<void> {
+  try {
+    const port = !isBedrockFolder(folderPath) && tunnelLinked() && wasTunnelUsed(folderPath) ? voicechatPort(folderPath, serverPort(folderPath))[0] : undefined
+    if (!port) return setVoiceHost(folderPath, null)
+    const address = await Promise.race([openTunnel(folderPath, port, 'voice'), new Promise<null>((r) => setTimeout(() => r(null), 20_000))])
+    setVoiceHost(folderPath, address)
+    console.log(`[voice] tunnel ${port}: ${address ?? 'timeout'}`)
+  } catch (e) {
+    console.log(`[voice] tunnel failed: ${(e as Error).message}`)
+    setVoiceHost(folderPath, null)
+  }
+}
+
 let emitEvent: (e: ServerEvent) => void = () => {}
 
 // 기본 포트면 주소 뒤에 :25565를 붙이지 않는다 (배드락은 19132)
@@ -83,6 +136,7 @@ async function open(folderPath: string, name: string): Promise<void> {
     const manualIp = result.reason === 'double-nat' || useTunnelNow ? null : await manualAddress(folderPath, port, bedrock)
     if (status.get(folderPath)?.state !== 'opening') return
     if (manualIp) {
+      markTunnelUsed(folderPath, false)
       set(folderPath, { state: 'open', address: withPort(manualIp, port, bedrock), lan, port })
       void refreshDomain(folderPath).then((host) => setInviteDomain(folderPath, host ? domainAddress(host, port, bedrock) : undefined))
       return
@@ -127,6 +181,7 @@ async function open(folderPath: string, name: string): Promise<void> {
     }
     return set(folderPath, { state: 'failed', message, lan, port })
   }
+  markTunnelUsed(folderPath, false)
   set(folderPath, { state: 'open', address: withPort(result.externalIp, port, bedrock), lan, port, ...(udpFailed.length && { udpFailed }) })
   // 이름 주소를 만들어 뒀으면 지금 IP로 갱신하고, 끝나면 접속 주소를 이름 주소로 보여 준다 (실패해도 IP 주소가 그대로 쓰인다)
   void refreshDomain(folderPath).then((host) => setInviteDomain(folderPath, host ? domainAddress(host, port, bedrock) : undefined))
@@ -218,9 +273,13 @@ async function openViaTunnel(folderPath: string, port: number, lan: string[], up
   upnpCause.set(folderPath, upnpMessage)
   set(folderPath, { state: 'opening', lan })
   try {
-    const address = await openTunnel(folderPath, port, isBedrockFolder(folderPath))
+    const address = await openTunnel(folderPath, port, isBedrockFolder(folderPath) ? 'bedrock' : 'java')
     if (status.get(folderPath)?.state !== 'opening') return closeTunnel(folderPath) // 그사이 서버가 꺼졌다
     set(folderPath, { state: 'open', address, lan, port, tunnel: true })
+    markTunnelUsed(folderPath, true)
+    // 이번에 처음 터널로 열었으면 보이스챗 음성은 아직 터널을 안 탄다 (모드가 켤 때 설정을 읽는다)
+    if (!isBedrockFolder(folderPath) && voicechatPort(folderPath, port).length && !voiceHostIsTunnel(folderPath))
+      appLog(folderPath, '[앱] 보이스챗은 서버를 한 번 껐다 켜면 터널로 이어져요.')
     // 이름 주소가 있으면 터널로 이어 주고, 끝나면 접속 주소를 이름 주소로 보여 준다
     void refreshDomain(folderPath, address).then((host) => setInviteDomain(folderPath, host ?? undefined))
   } catch (e) {
@@ -289,6 +348,14 @@ export function recheckInvite(folderPath: string): void {
 
 export function initInvite(send: (e: ServerEvent) => void): void {
   emitEvent = send
+  // 터널 연결이 끊기면 접속자가 한꺼번에 나가므로 콘솔과 알림으로 알린다
+  onTunnelHealth((state, folders) => {
+    for (const f of folders) {
+      appLog(f, state === 'down' ? '[앱] 터널 연결이 끊겼어요. 접속해 있던 친구들이 나가질 수 있어요. 다시 연결하는 중이에요…' : '[앱] 터널이 다시 연결됐어요. 친구들이 다시 들어올 수 있어요.')
+    }
+    if (folders.length)
+      notify(state === 'down' ? '터널 연결이 끊겼어요' : '터널이 다시 연결됐어요', state === 'down' ? '친구들이 나가질 수 있어요. 인터넷 연결을 확인해 주세요. 다시 연결을 시도하고 있어요.' : '친구들이 다시 들어올 수 있어요.')
+  })
   onServerEvent((e) => {
     if (e.type === 'status' && e.state === 'stopped') close(e.folderPath)
   })

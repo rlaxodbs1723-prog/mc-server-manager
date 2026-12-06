@@ -1,6 +1,7 @@
 import './datapath' // 맨 먼저: 데이터 폴더 위치 고정
+import './ipcprofile' // MCSM_PROFILE=1일 때만: 오래 걸린 처리 기록
 import './remoteipc' // 다음: 다른 처리 함수가 등록되기 전에 공유받은 서버 요청을 가로챌 준비
-import { getUpdateState, initUpdater, installUpdateNow } from './updater'
+import { getUpdateState, initUpdater, installUpdateNow, updateAtLaunch } from './updater'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron'
 import fs from 'fs'
 import { join, resolve, sep } from 'path'
@@ -48,7 +49,7 @@ import { getServerIcon, pickIconImage, pickServerIcon, removeServerIcon, setServ
 import { disableDatapack } from './crash'
 import * as whitelist from './whitelist'
 import { getManageInfo, runAction } from './manage'
-import { getVersions } from './mojang'
+import { getVersions, prewarmVersions } from './mojang'
 import { acceptEula, anyRunning, emitEvent, getLog, getState, onServerEvent, sendCommand, stopAll, stopServer } from './runner'
 import { changeVersion, deleteServer, memoryRange, cancelAutoRestarts, startWithAutoFix, setServerOrder, duplicateServer, renameServer, createServer, patchServerInfo, getSettings, readServerInfo, listServers, cleanupUnfinished, getCleanupReport, resetWorld, saveSettings, serversRoot, startServerAt } from './servers'
 import { assertFree, busyJobs, setOnJobDone, withLock } from './lock'
@@ -204,7 +205,8 @@ function createWindow(): void {
     quitWhenIdle = !anyRunning() && !alwaysTray // 작업만 남아서 숨었으면 끝난 뒤 알아서 종료 ("늘 트레이로"면 그대로 둔다)
     win.hide()
     ensureTray()
-    if (!trayHinted && Notification.isSupported() && getAppSettings().notifications) {
+    // "항상 트레이로"(기본값)는 사용자가 이미 아는 동작이라 알림을 띄우지 않는다. 서버가 켜져 있어서 닫히지 않았을 때처럼 놀랄 수 있는 경우에만 알린다
+    if (!alwaysTray && !trayHinted && Notification.isSupported() && getAppSettings().notifications) {
       trayHinted = true
       new Notification({
         title: tr(anyRunning() ? '서버는 계속 돌아가고 있어요' : working() && !alwaysTray ? '작업이 끝날 때까지 뒤에서 계속해요' : '앱이 트레이에서 계속 켜져 있어요'),
@@ -748,19 +750,30 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => showWindow())
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (!app.hasSingleInstanceLock()) return
+  // 새 버전이 있으면 화면을 띄우기 전에 받아서 설치하고 다시 켠다 (켜졌다가 갑자기 꺼지지 않게)
+  if (await updateAtLaunch(startedHidden())) return
   // 윈도우 알림·작업 표시줄이 이 앱을 알아보는 이름. 개발용은 따로 둔다
   // (같으면 작업 표시줄 고정 아이콘이나 알림을 눌렀을 때 개발용 Electron이 앱 없이 켜져 기본 화면이 뜬다)
   app.setAppUserModelId(app.isPackaged ? 'com.mcservermanager.app' : 'com.mcservermanager.app.dev')
-  applyLoginItem() // 윈도우 시작 시 실행 설정을 맞춘다 (앱 위치가 바뀌었을 수 있어서)
-  cleanupUnfinished()
-  cleanWorldTemp()
-  cleanModpackTemp() // 지난번에 만들다 만 서버 폴더 정리
-  createWindow()
+  // MCSM_PROFILE=1 이면 켤 때 단계별 걸린 시간을 콘솔에 찍는다 (느린 곳 찾기용)
+  const prof = process.env.MCSM_PROFILE === '1'
+  const t0 = performance.now()
+  const step = <T,>(label: string, fn: () => T): T => {
+    const t = performance.now()
+    const r = fn()
+    if (prof) console.log(`[profile] ${label}: ${(performance.now() - t).toFixed(0)}ms (since start ${(performance.now() - t0).toFixed(0)}ms)`)
+    return r
+  }
+  step('login-item', () => applyLoginItem()) // 윈도우 시작 시 실행 설정을 맞춘다 (앱 위치가 바뀌었을 수 있어서)
+  step('cleanup-unfinished', () => cleanupUnfinished())
+  step('clean-world-temp', () => cleanWorldTemp())
+  step('clean-modpack-temp', () => cleanModpackTemp()) // 지난번에 만들다 만 서버 폴더 정리
+  step('create-window', () => createWindow())
   // 서버 공유: 공유 중인 서버는 중계 방에 붙이고, 공유받은 서버는 방장에게 잇는다
-  initShareHost(listServers().map((s) => s.folderPath))
-  initShareClient()
+  step('share-host', () => initShareHost(listServers(true).map((s) => s.folderPath)))
+  step('share-client', () => initShareClient())
   void refreshAccount() // 저장된 로그인이 아직 살아 있는지
   trackUsage('open')
   trackUsage(`ver-${app.getVersion()}`)
@@ -769,6 +782,14 @@ app.whenReady().then(() => {
   setTimeout(replies, 60_000)
   setInterval(replies, 30 * 60_000).unref()
   void autoStartServers() // "앱을 켜면 이 서버도 켜기"를 켠 서버 (하나씩 차례로)
+  if (prof)
+    for (const light of [false, false, true]) {
+      const t = performance.now()
+      listServers(light)
+      console.log(`[profile] listServers(light=${light}): ${(performance.now() - t).toFixed(1)}ms`)
+    }
+  if (prof) console.log(`[profile] startup done: ${(performance.now() - t0).toFixed(0)}ms`)
+  setTimeout(prewarmVersions, 3000) // 새 서버 만들기의 버전 목록을 미리 받아 둔다
   initUpdater() // 새 버전 확인 (설치한 앱에서만)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

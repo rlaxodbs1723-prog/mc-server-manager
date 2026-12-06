@@ -26,6 +26,7 @@ import BedrockManageTab from './BedrockManageTab'
 import BedrockSettingsDialog from './BedrockSettingsDialog'
 import SettingsDialog from './SettingsDialog'
 import StatsBar from './StatsBar'
+import CrashRestartNotice from './CrashRestartNotice'
 import { Confirm, Modal, ProgressView, SoftwareBadge, useToast } from './ui'
 import { bootStage, cleanError, readStored, STATE_LABEL, useStored, writeStored } from './util'
 import { useTasks } from './tasks'
@@ -107,15 +108,22 @@ function collapseLines(log: string[]): { line: string; count: number }[] {
   return out
 }
 
+// 줄마다 따로 기억해 둔다: 서버가 켜질 때처럼 줄이 쏟아져도, 바뀌지 않은 줄(최대 1500개)은 다시 그리지 않는다
+const ConsoleRow = memo(function ConsoleRow({ line, count, query }: { line: string; count: number; query: string }) {
+  return (
+    <div className={lineClass(line)}>
+      {highlight(line, query)}
+      {count > 1 && <span className="l-count">x{count}</span>}
+    </div>
+  )
+})
+
 const ConsoleLines = memo(function ConsoleLines({ log, query }: { log: string[]; query: string }) {
   const rows = useMemo(() => collapseLines(log), [log])
   return (
     <>
       {rows.map((r, i) => (
-        <div key={i} className={lineClass(r.line)}>
-          {highlight(r.line, query)}
-          {r.count > 1 && <span className="l-count">x{r.count}</span>}
-        </div>
+        <ConsoleRow key={i} line={r.line} count={r.count} query={query} />
       ))}
     </>
   )
@@ -589,6 +597,8 @@ export default function ServerPanel({ server, onChanged, onDeleted, request, onR
 
       {bedrock && !remote && <BedrockLoopbackNotice />}
 
+      {!remote && <CrashRestartNotice folderPath={folderPath} name={server.name} />}
+
       <StatsBar folderPath={folderPath} on={on} />
 
       {remote ? (
@@ -729,10 +739,9 @@ export default function ServerPanel({ server, onChanged, onDeleted, request, onR
             // 한 번도 켜지 않은 서버(남은 로그가 없음)에는 시작 안내를 보여 준다 (공유받은 서버는 방장 서버라 빼요)
             <FirstRunGuide software={software} onStart={() => start()} startDisabled={starting || checking || !!busy} busyText={checking ? '점검 중…' : starting ? '준비 중…' : undefined} />
           )}
-          {/* 공유받은 서버는 관리자 권한일 때만 명령을 보낸다 */}
-          {can('console') && (
+          {/* 공유받은 서버는 "콘솔" 권한일 때만 명령을 보낸다. 권한이 없어도 입력칸은 두고 막아 둔다 (없애면 로그 칸 모양이 무너진다) */}
           <form className="command" onSubmit={submitCommand}>
-            {on && (suggestions.length > 0 || usage) && (
+            {on && can('console') && (suggestions.length > 0 || usage) && (
               <div className="suggest">
                 {suggestions.length ? (
                   suggestions.map((sg, i) => (
@@ -765,14 +774,13 @@ export default function ServerPanel({ server, onChanged, onDeleted, request, onR
                 setSugHidden(false)
               }}
               onKeyDown={onCommandKey}
-              placeholder={on ? '명령어를 입력해 주세요 (예: say 안녕, op 닉네임, list)' : '서버가 켜져 있을 때 명령어를 쓸 수 있어요'}
-              disabled={!on}
+              placeholder={!can('console') ? (noPermTitle('console') ?? '') : on ? '명령어를 입력해 주세요 (예: say 안녕, op 닉네임, list)' : '서버가 켜져 있을 때 명령어를 쓸 수 있어요'}
+              disabled={!on || !can('console')}
             />
-            <button type="submit" className="btn primary icon" style={{ height: 42, width: 42 }} disabled={!on || !command.trim()} aria-label="보내기">
+            <button type="submit" className="btn primary icon" style={{ height: 42, width: 42 }} disabled={!on || !can('console') || !command.trim()} aria-label="보내기">
               <Send size={17} />
             </button>
           </form>
-          )}
         </div>
       )}
 

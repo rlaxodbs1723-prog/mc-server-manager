@@ -19,7 +19,7 @@ const agentExe = (): string => path.join(dir(), 'playit-1.0.10.exe')
 const pidFile = (): string => path.join(dir(), 'agent.pid')
 
 let agent: ChildProcess | null = null
-const users = new Map<string, number>() // 터널을 쓰는 서버 폴더 -> 포트. 다 꺼지면 에이전트도 끈다
+const users = new Map<string, number[]>() // 터널을 쓰는 서버 폴더 -> 포트들(게임, 보이스챗). 다 꺼지면 에이전트도 끈다
 
 const readSecret = (): string | null => {
   try {
@@ -120,10 +120,114 @@ export function unlinkTunnel(): void {
   fs.rmSync(secretFile(), { force: true })
 }
 
+// 서버마다 "지난번에 터널로 열었는지" 기억한다. 공유기 포트가 잘 열리는 서버는 보이스챗도 직접 연결이 더 빠르므로, 터널을 쓴 서버만 보이스챗 터널을 만든다
+const usedFile = (): string => path.join(dir(), 'tunnel-used.json')
+function readUsed(): Record<string, boolean> {
+  try {
+    return JSON.parse(fs.readFileSync(usedFile(), 'utf8')) as Record<string, boolean>
+  } catch {
+    return {}
+  }
+}
+export const wasTunnelUsed = (folderPath: string): boolean => readUsed()[path.basename(folderPath)] === true
+export function markTunnelUsed(folderPath: string, used: boolean): void {
+  try {
+    const all = readUsed()
+    if ((all[path.basename(folderPath)] === true) === used) return
+    if (used) all[path.basename(folderPath)] = true
+    else delete all[path.basename(folderPath)]
+    fs.mkdirSync(dir(), { recursive: true })
+    fs.writeFileSync(usedFile(), JSON.stringify(all))
+  } catch {
+    // 못 남겨도 괜찮다
+  }
+}
+
+// ---------- 터널 연결 상태 ----------
+// 터널이 끊기면 친구들이 한꺼번에 튕겨 나간다. 에이전트가 남기는 기록(agent.log)에서 연결 실패 줄이 20초 넘게 이어지면 "끊김"으로 알린다.
+// (켤 때 잠깐 나는 실패는 곧 "connected"가 뒤따르고, 실패 줄이 한 번만 찍히고 조용하면 끊김으로 치지 않는다.
+//  실패 줄이 45초 동안 더 안 나오면 다시 이어진 것으로 본다)
+const DOWN_SPAN_MS = 20_000
+const QUIET_OK_MS = 45_000
+let healthCb: ((state: 'down' | 'up', folders: string[]) => void) | null = null
+export const onTunnelHealth = (fn: (state: 'down' | 'up', folders: string[]) => void): void => {
+  healthCb = fn
+}
+let logOffset = 0
+let badSince: number | null = null // 연결 실패 줄이 처음 나온 때
+let lastBadAt = 0 // 가장 최근 실패 줄이 나온 때
+let forcedDown = false // 에이전트 프로그램이 꺼진 경우 (다시 연결됐다는 줄이 나올 때까지)
+let isDown = false
+let monitor: ReturnType<typeof setInterval> | null = null
+const logFile = (): string => path.join(dir(), 'agent.log')
+const logSize = (): number => {
+  try {
+    return fs.statSync(logFile()).size
+  } catch {
+    return 0
+  }
+}
+function judge(): void {
+  const now = Date.now()
+  if (badSince != null && now - lastBadAt >= QUIET_OK_MS) badSince = null // 실패 줄이 한동안 없다
+  const failing = forcedDown || (badSince != null && lastBadAt - badSince >= DOWN_SPAN_MS)
+  if (!isDown && failing) {
+    isDown = true
+    healthCb?.('down', [...users.keys()])
+  } else if (isDown && !failing) {
+    isDown = false
+    healthCb?.('up', [...users.keys()])
+  }
+}
+function readAgentLog(): void {
+  try {
+    const size = logSize()
+    if (size < logOffset) logOffset = 0 // 기록이 새로 시작됐다
+    if (size > logOffset) {
+      const fd = fs.openSync(logFile(), 'r')
+      try {
+        const buf = Buffer.alloc(size - logOffset)
+        fs.readSync(fd, buf, 0, buf.length, logOffset)
+        logOffset = size
+        for (const line of buf.toString('utf8').split('\n')) {
+          if (/playit connected|tunnel state updated/.test(line)) {
+            badSince = null
+            forcedDown = false
+          } else if (/ ERROR /.test(line)) {
+            badSince ??= Date.now()
+            lastBadAt = Date.now()
+          }
+        }
+      } finally {
+        fs.closeSync(fd)
+      }
+    }
+  } catch {
+    // 기록을 못 읽으면 상태를 바꾸지 않는다
+  }
+  judge()
+}
+function startMonitor(): void {
+  logOffset = logSize() // 예전 기록은 보지 않는다
+  badSince = null
+  if (!monitor) {
+    monitor = setInterval(readAgentLog, 10_000)
+    monitor.unref()
+  }
+}
+function stopMonitor(): void {
+  if (monitor) clearInterval(monitor)
+  monitor = null
+  badSince = null
+  forcedDown = false
+  isDown = false
+}
+
 // 키는 명령줄에 쓰지 않고 파일 경로로 넘긴다 (명령줄은 다른 프로그램도 볼 수 있다)
 function startAgent(): void {
   if (agent && agent.exitCode == null) return
   killLeftover()
+  startMonitor()
   const child = spawn(agentExe(), ['--secret-path', secretFile(), '--socket-path', '\\\\.\\pipe\\mc-cubepanel-playit', '-l', path.join(dir(), 'agent.log')], {
     windowsHide: true,
     stdio: 'ignore'
@@ -133,6 +237,10 @@ function startAgent(): void {
   child.on('exit', () => {
     if (agent !== child) return
     agent = null
+    if (users.size) {
+      forcedDown = true // 에이전트가 꺼졌다: 바로 끊김으로 본다
+      judge()
+    }
     // 쓰는 서버가 남아 있는데 꺼졌으면 잠시 뒤 다시 켠다
     if (users.size) setTimeout(() => users.size && startAgent(), 5000)
   })
@@ -155,6 +263,7 @@ function killLeftover(): void {
 }
 
 function stopAgent(): void {
+  stopMonitor()
   const child = agent
   agent = null
   child?.kill()
@@ -169,10 +278,12 @@ interface RunData {
 const localPortOf = (t: RunData['tunnels'][number]): number => Number(t.agent_config.fields.find((f) => f.name === 'local_port')?.value)
 
 // 이 서버 포트로 이어지는 터널을 찾거나 만들고, 에이전트를 켜서 접속 주소를 돌려준다
-export async function openTunnel(folderPath: string, port: number, udp = false): Promise<string> {
+// kind: java(TCP) / bedrock(UDP) / voice(보이스챗 모드의 UDP 포트)
+type Kind = 'java' | 'bedrock' | 'voice'
+export async function openTunnel(folderPath: string, port: number, kind: Kind = 'java'): Promise<string> {
   if (process.platform !== 'win32') throw new Error('터널 기능은 아직 Windows에서만 지원해요.')
   try {
-    return await openTunnelWith(folderPath, port, udp)
+    return await openTunnelWith(folderPath, port, kind)
   } catch (e) {
     // 저장해 둔 키가 playit에서 무효가 됐다(계정·에이전트를 지웠거나 승인을 취소함). 그대로 두면 승인 화면이 안 열리고 같은 오류만 나서 키를 지운다
     if (/InvalidAgentKey/.test(String(e))) {
@@ -183,18 +294,20 @@ export async function openTunnel(folderPath: string, port: number, udp = false):
   }
 }
 
-async function openTunnelWith(folderPath: string, port: number, udp: boolean): Promise<string> {
-  // 배드락(UDP)은 이름으로 구분한다. 자바 터널과 같은 포트 번호를 쓸 수 있다
-  const isMine = (t: RunData['tunnels'][number]): boolean => localPortOf(t) === port && (!udp || t.name === `cubepanel-udp-${port}`)
+async function openTunnelWith(folderPath: string, port: number, kind: Kind): Promise<string> {
+  const udp = kind !== 'java'
+  // UDP 터널은 이름으로 구분한다. 자바 터널과 같은 포트 번호를 쓸 수 있다
+  const name = kind === 'voice' ? `cubepanel-voice-${port}` : udp ? `cubepanel-udp-${port}` : `cubepanel-${port}`
+  const isMine = (t: RunData['tunnels'][number]): boolean => localPortOf(t) === port && (kind === 'java' ? !/^cubepanel-(udp|voice)-/.test(t.name) : t.name === name)
   const secret = readSecret()
   if (!secret) throw new Error('playit 연결이 안 되어 있어요.')
   await downloadFile({ url: AGENT_URL, dest: agentExe(), sha256: AGENT_SHA256 })
   // 에이전트가 먼저 켜져 있어야 playit이 이 컴퓨터로 터널을 이어 준다
-  users.set(folderPath, port)
+  users.set(folderPath, [...new Set([...(users.get(folderPath) ?? []), port])])
   startAgent()
   let run = await call<RunData>('/v1/agents/rundata', {}, secret)
   // 포트를 바꾸면 예전 포트의 터널이 남는다. 지금 켜진 서버들이 쓰지 않는, 이 앱이 만든 터널은 지운다
-  const inUse = new Set(users.values())
+  const inUse = new Set([...users.values()].flat())
   for (const t of run.tunnels)
     if (t.name.startsWith('cubepanel-') && !inUse.has(localPortOf(t))) await call('/tunnels/delete', { tunnel_id: t.id }, secret).catch(() => {})
   // 막 켠 에이전트가 playit에 버전을 알리기 전에는 AgentVersionTooOld로 거절되므로, 잠깐 기다리며 다시 시도한다
@@ -204,8 +317,8 @@ async function openTunnelWith(folderPath: string, port: number, udp: boolean): P
       await call(
         '/tunnels/create',
         {
-          name: udp ? `cubepanel-udp-${port}` : `cubepanel-${port}`,
-          tunnel_type: udp ? 'minecraft-bedrock' : 'minecraft-java',
+          name,
+          tunnel_type: udp ? 'minecraft-bedrock' : 'minecraft-java', // 보이스챗도 그냥 UDP라 배드락 종류로 만든다 (종류 없이 만들면 playit이 거절한다)
           port_type: udp ? 'udp' : 'tcp',
           port_count: 1,
           origin: { type: 'agent', data: { agent_id: run.agent_id, local_ip: '127.0.0.1', local_port: port } },

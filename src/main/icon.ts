@@ -7,10 +7,22 @@ import { tr } from './i18n'
 
 const FILE = 'server-icon.png'
 
+// 아이콘은 파일이 바뀌지 않았으면 전에 읽은 것을 쓴다 (서버 목록을 읽을 때마다 파일을 읽고 base64로 바꾸지 않게)
+const iconCache = new Map<string, { stamp: string; data: string }>()
 export function getServerIcon(folderPath: string): string | null {
   const p = path.join(folderPath, FILE)
-  if (!fs.existsSync(p)) return null
-  return `data:image/png;base64,${fs.readFileSync(p).toString('base64')}`
+  try {
+    const st = fs.statSync(p)
+    const stamp = `${st.mtimeMs}:${st.size}`
+    const hit = iconCache.get(p)
+    if (hit && hit.stamp === stamp) return hit.data
+    const data = `data:image/png;base64,${fs.readFileSync(p).toString('base64')}`
+    iconCache.set(p, { stamp, data })
+    return data
+  } catch {
+    iconCache.delete(p)
+    return null
+  }
 }
 
 // 가운데를 정사각형으로 잘라 64×64로 줄인다

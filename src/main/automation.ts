@@ -103,7 +103,7 @@ setInterval(() => {
   const now = new Date()
   let servers: ReturnType<typeof listServers> = []
   try {
-    servers = listServers()
+    servers = listServers(true)
   } catch {
     return
   }
@@ -127,6 +127,50 @@ setInterval(() => {
   }
 }, 30_000).unref()
 
+// ---------- 서버가 멈췄는지 확인 ----------
+// 튕기지는 않았는데 먹통이 된 서버(무한 반복, 렉 폭발 등)는 앱이 모르고 지나간다. 사람이 있는 서버에 30초마다 list를 보내 보고,
+// 답이 3번 연달아 없으면 알린다 (사람이 없으면 마인크래프트가 일부러 멈춰 있을 수 있어서 보지 않는다)
+const missedReplies = new Map<string, number>()
+const frozenNotified = new Set<string>()
+const probing = new Set<string>()
+// 어떤 답이든 오면 살아 있는 것이다 (플러그인이 list 답을 바꿨거나 명령이 없다는 답도 포함. 답의 모양을 몰라서 멀쩡한 서버를 멈췄다고 하지 않게)
+const ALIVE_REPLY = /players? online|online players?|There are \d|unknown (or incomplete )?command|incomplete command|Unknown command/i
+onServerEvent((e) => {
+  if (e.type === 'status' && e.state !== 'running') {
+    missedReplies.delete(e.folderPath)
+    frozenNotified.delete(e.folderPath)
+  }
+})
+setInterval(() => {
+  let servers: ReturnType<typeof listServers> = []
+  try {
+    servers = listServers(true)
+  } catch {
+    return
+  }
+  for (const s of servers) {
+    if (s.state !== 'running' || restarting.has(s.folderPath) || probing.has(s.folderPath) || getPlayers(s.folderPath).length === 0) continue
+    probing.add(s.folderPath)
+    quietQuery(s.folderPath, ['list'], (l) => ALIVE_REPLY.test(l), { idleMs: 300, firstMs: 20_000, maxMs: 20_000 })
+      .then((lines) => {
+        if (lines.length) {
+          missedReplies.delete(s.folderPath)
+          if (frozenNotified.delete(s.folderPath)) appLog(s.folderPath, '[앱] 서버가 다시 응답해요.')
+          return
+        }
+        const n = (missedReplies.get(s.folderPath) ?? 0) + 1
+        missedReplies.set(s.folderPath, n)
+        if (n >= 3 && !frozenNotified.has(s.folderPath)) {
+          frozenNotified.add(s.folderPath)
+          appLog(s.folderPath, '[앱] 서버가 1분 넘게 명령어에 답하지 않아요. 멈췄을 수 있어요. 잠시 기다려도 그대로면 서버를 껐다 켜 주세요.')
+          notify(`${s.name} 서버가 멈춘 것 같아요`, '1분 넘게 응답이 없어요. 그대로면 서버를 껐다 켜 주세요.')
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => probing.delete(s.folderPath))
+  }
+}, 30_000).unref()
+
 // ---------- 자동 저장 ----------
 // 사람이 있는 동안 정한 분마다 save-all을 보낸다. 튕겨도 마지막 저장 이후만 되돌아가므로 주기가 짧을수록 덜 잃는다.
 // 저장할 때 서버 로그에 찍히는 줄은 콘솔에 안 보이게 가로챈다. 배드락은 알아서 계속 저장하니 건드리지 않는다
@@ -140,7 +184,7 @@ onServerEvent((e) => {
 setInterval(() => {
   let servers: ReturnType<typeof listServers> = []
   try {
-    servers = listServers()
+    servers = listServers(true)
   } catch {
     return
   }
@@ -169,11 +213,11 @@ async function waitStarted(folderPath: string): Promise<void> {
 
 export async function autoStartServers(): Promise<void> {
   if (!starter) return
-  const list = listServers().filter((s) => automationOf(s.folderPath).autoStart && s.state === 'stopped' && s.eulaAccepted)
+  const list = listServers(true).filter((s) => automationOf(s.folderPath).autoStart && s.state === 'stopped' && s.eulaAccepted)
   if (!list.length) return
   const totalMb = Math.floor(os.totalmem() / 1048576)
   let usedMb = 0 // 앱이 켠 서버들이 쓸 메모리
-  const usedPorts = new Set(listServers().filter((s) => s.state !== 'stopped').map((s) => serverPort(s.folderPath)))
+  const usedPorts = new Set(listServers(true).filter((s) => s.state !== 'stopped').map((s) => serverPort(s.folderPath)))
   const skipped: string[] = []
   for (const s of list) {
     const port = serverPort(s.folderPath)

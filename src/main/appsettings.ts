@@ -8,7 +8,7 @@ import { langFromLocale } from '../i18n'
 const DEFAULTS: AppSettings = {
   launchAtLogin: true,
   startHidden: true,
-  closeBehavior: 'tray-if-running',
+  closeBehavior: 'always-tray', // 창을 닫아도 앱은 트레이에서 계속 돈다 (서버 자동 시작·공유·알림이 끊기지 않게). 설정에서 바꿀 수 있다
   notifications: true,
   usageStats: true,
   language: 'ko'
