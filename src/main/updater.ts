@@ -10,6 +10,7 @@ import { autoUpdater } from 'electron-updater'
 import fs from 'fs'
 import path from 'path'
 import type { UpdateState } from '../shared-types'
+import { markRelaunchHidden } from './appsettings'
 import { tr } from './i18n'
 import { notify } from './notify'
 
@@ -183,6 +184,8 @@ export async function updateAtLaunch(hidden = false): Promise<boolean> {
     }
     log(`앱을 켤 때 있던 새 버전 ${version}이라 바로 설치하고 다시 켜기`)
     rememberAttempt(version)
+    // 숨긴 채로 시작한 것이면 설치한 뒤에도 숨긴 채로 켠다 (설치 프로그램은 --hidden 없이 다시 켠다)
+    if (hidden) markRelaunchHidden()
     autoUpdater.quitAndInstall(true, true)
     return true
   } finally {

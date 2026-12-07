@@ -42,7 +42,7 @@ import { getPlayerData } from './playerdata'
 import { cleanOldLogs, listChatLogs, readChatLog, setLogKeepDays } from './chatlog'
 import { importWorld, listSaves, openDroppedWorld, pickWorldZip, prepareMap } from './worldimport'
 import { curseForgeKeySource, hasCurseForgeKey, mapFiles, removeCurseForgeKey, searchMaps, setCurseForgeKey } from './curseforge'
-import { applyLoginItem, getAppSettings, setAppSettings, startedHidden } from './appsettings'
+import { applyLoginItem, getAppSettings, markRelaunchHidden, setAppSettings, startedHidden } from './appsettings'
 import { createEntry, listDir, readConfigFile, renameEntry, revealEntry, trashEntries, writeConfigFile } from './configfiles'
 import { cleanWorldTemp } from './worldzip'
 import { getServerIcon, pickIconImage, pickServerIcon, removeServerIcon, setServerIconFrom } from './icon'
@@ -177,10 +177,15 @@ function createWindow(): void {
     }
   })
   win.once('ready-to-show', () => {
-    if (saved.maximized) win.maximize()
     // 윈도우를 켤 때 자동으로 켜졌고 "숨긴 채로 시작"이면 창을 띄우지 않고 트레이에만 둔다
-    if (startedHidden()) ensureTray()
-    else win.show()
+    // maximize()는 숨긴 창도 화면에 띄우므로, 숨겨 시작할 때는 나중에 창을 열 때 최대화한다
+    if (startedHidden()) {
+      if (saved.maximized) win.once('show', () => win.maximize())
+      ensureTray()
+    } else {
+      if (saved.maximized) win.maximize()
+      win.show()
+    }
   })
   // 크기·위치를 바꾸면 잠시 뒤 저장한다
   let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -720,8 +725,7 @@ ipcMain.handle('isMaximized', (event) => BrowserWindow.fromWebContents(event.sen
 
 ipcMain.handle('getUpdate', () => getUpdateState())
 // 업데이트: 월드를 저장하며 서버를 끄고, 공유기 포트를 닫은 뒤 새 버전을 설치하고 다시 켠다
-ipcMain.handle('installUpdate', async () => {
-  if (working()) throw new Error('서버 만들기·백업 같은 작업이 끝난 뒤에 업데이트할 수 있어요.')
+async function installUpdateFlow(): Promise<void> {
   quitting = true
   cancelAutoRestarts()
   stopAllSamplers()
@@ -729,7 +733,34 @@ ipcMain.handle('installUpdate', async () => {
   await stopAll()
   await closeAllPorts()
   installUpdateNow()
+}
+ipcMain.handle('installUpdate', async () => {
+  if (working()) throw new Error('서버 만들기·백업 같은 작업이 끝난 뒤에 업데이트할 수 있어요.')
+  await installUpdateFlow()
 })
+
+// 창을 닫고 트레이에서 계속 돌고 있으면 사람이 "업데이트" 버튼을 볼 일이 없다.
+// 받아 둔 새 버전이 있고, 창이 숨겨져 있고, 켜진 서버·진행 중인 작업이 없으면 스스로 설치하고 다시 켠다 (창은 띄우지 않는다)
+let autoInstallTimer: ReturnType<typeof setInterval> | undefined
+let notifiedBusy = ''
+function watchAutoInstall(): void {
+  if (!app.isPackaged || autoInstallTimer) return
+  autoInstallTimer = setInterval(() => {
+    const u = getUpdateState()
+    if (u.state !== 'ready' || quitting || mainWin?.isVisible() || working()) return
+    if (anyRunning()) {
+      // 켜진 서버를 끌 수는 없으니 서버가 꺼질 때까지 기다린다. 한 번만 알려 둔다
+      if (notifiedBusy !== u.version) {
+        notifiedBusy = u.version ?? ''
+        notify(tr('새 버전을 받아 뒀어요'), tr('서버가 모두 꺼지면 알아서 설치돼요. 지금 바로 하려면 앱을 열어서 업데이트를 눌러 주세요.'))
+      }
+      return
+    }
+    markRelaunchHidden()
+    void installUpdateFlow()
+  }, 5 * 60_000)
+  autoInstallTimer.unref()
+}
 
 // 확인 창에서 "끄고 닫기"를 누르면: stop으로 월드를 저장하게 하고, 공유기 포트를 닫은 뒤 앱을 끝낸다
 ipcMain.handle('quitApp', async () => {
@@ -747,7 +778,10 @@ ipcMain.handle('quitApp', async () => {
 if (!app.requestSingleInstanceLock()) {
   app.exit(0)
 } else {
-  app.on('second-instance', () => showWindow())
+  // 자동 시작(--hidden)이 한 번 더 켜진 것이면 창을 띄우지 않는다 (사람이 직접 켠 것만 앞으로 가져온다)
+  app.on('second-instance', (_event, argv) => {
+    if (!argv.includes('--hidden')) showWindow()
+  })
 }
 
 app.whenReady().then(async () => {
@@ -791,6 +825,7 @@ app.whenReady().then(async () => {
   if (prof) console.log(`[profile] startup done: ${(performance.now() - t0).toFixed(0)}ms`)
   setTimeout(prewarmVersions, 3000) // 새 서버 만들기의 버전 목록을 미리 받아 둔다
   initUpdater() // 새 버전 확인 (설치한 앱에서만)
+  watchAutoInstall() // 트레이에서만 돌고 있으면 받아 둔 새 버전을 스스로 설치
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
     else showWindow()

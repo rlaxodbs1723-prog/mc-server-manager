@@ -2334,5 +2334,7 @@
  "터널이 다시 연결됐어요": "Tunnel reconnected",
  "친구들이 나가질 수 있어요. 인터넷 연결을 확인해 주세요. 다시 연결을 시도하고 있어요.": "Friends may get kicked. Please check your internet connection. Trying to reconnect.",
  "친구들이 다시 들어올 수 있어요.": "Friends can join again.",
- "[앱] 보이스챗은 서버를 한 번 껐다 켜면 터널로 이어져요.": "[App] Voice chat will go through the tunnel after you stop and start the server once."
+ "[앱] 보이스챗은 서버를 한 번 껐다 켜면 터널로 이어져요.": "[App] Voice chat will go through the tunnel after you stop and start the server once.",
+ "새 버전을 받아 뒀어요": "A new version is ready",
+ "서버가 모두 꺼지면 알아서 설치돼요. 지금 바로 하려면 앱을 열어서 업데이트를 눌러 주세요.": "It will install automatically once all servers are off. To do it now, open the app and click Update."
 }

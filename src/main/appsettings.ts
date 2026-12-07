@@ -50,4 +50,25 @@ export function applyLoginItem(s: AppSettings = getAppSettings()): void {
 }
 
 // 윈도우를 켤 때 자동으로 켜졌고 "숨긴 채로 시작"이면 창 없이 트레이로 시작한다
-export const startedHidden = (): boolean => process.argv.includes('--hidden')
+// 앱이 숨어 있다가 스스로 업데이트하고 다시 켤 때도 창을 띄우지 않는다 (--hidden 없이 다시 켜지므로 표시 파일로 알린다)
+const relaunchFlag = (): string => path.join(app.getPath('userData'), 'relaunch-hidden')
+let hiddenByUpdate: boolean | null = null
+export function markRelaunchHidden(): void {
+  try {
+    fs.writeFileSync(relaunchFlag(), '1')
+  } catch {
+    // 못 써도 창이 뜰 뿐이다
+  }
+}
+export function startedHidden(): boolean {
+  if (hiddenByUpdate === null) {
+    try {
+      // 설치가 실패해서 남은 오래된 표시는 버린다 (나중에 직접 켰을 때 창이 안 뜨지 않게)
+      hiddenByUpdate = Date.now() - fs.statSync(relaunchFlag()).mtimeMs < 10 * 60_000
+      fs.rmSync(relaunchFlag(), { force: true })
+    } catch {
+      hiddenByUpdate = false // 표시가 없다
+    }
+  }
+  return process.argv.includes('--hidden') || hiddenByUpdate
+}

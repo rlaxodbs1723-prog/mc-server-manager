@@ -151,12 +151,20 @@ export const getPid = (folderPath: string): number | undefined => running.get(fo
 export const getPlayers = (folderPath: string): string[] => [...(running.get(folderPath)?.players ?? [])]
 
 // 로그로 놓친 접속자를 바로잡는다 (자바만): 서버에 list를 몰래 물어서 지금 접속 중인 사람으로 맞춘다.
-// 플러그인이 list를 바꿔 놓았을 수 있어 minecraft:list(원래 명령)로 묻는다. 답을 못 알아들으면 아무것도 안 바꾼다
+// 플러그인 서버는 플러그인이 list를 바꿔 놓았을 수 있어 minecraft:list(원래 명령)로 묻는다. 바닐라·모드 서버는 minecraft: 형식을 몰라서
+// "Unknown command"가 뜨므로 list로 묻는다. 답을 못 알아들으면 아무것도 안 바꾼다
 const LIST_ANSWER = /There are (\d+) (?:of a max of |\/ ?)\d+ players online:(.*)$/
 export async function syncPlayers(folderPath: string): Promise<void> {
   const r = running.get(folderPath)
   if (!r || r.bedrock || r.state !== 'running') return
-  const lines = await quietQuery(folderPath, ['minecraft:list'], (l) => LIST_ANSWER.test(stripColors(l)), { idleMs: 300, maxMs: 3000 }).catch(() => [] as string[])
+  let list = 'list'
+  try {
+    const { software } = JSON.parse(fs.readFileSync(path.join(folderPath, 'server-manager.json'), 'utf8')) as { software?: string }
+    if (software === 'paper' || software === 'purpur' || software === 'arclight') list = 'minecraft:list'
+  } catch {
+    // 정보 파일을 못 읽으면 list로 묻는다
+  }
+  const lines = await quietQuery(folderPath, [list], (l) => LIST_ANSWER.test(stripColors(l)), { idleMs: 300, maxMs: 3000 }).catch(() => [] as string[])
   const m = lines.map((l) => LIST_ANSWER.exec(stripColors(l).trimEnd())).find((x) => x)
   if (!m || running.get(folderPath) !== r) return
   const names = m[2].split(',').map((s) => s.trim()).filter(Boolean)

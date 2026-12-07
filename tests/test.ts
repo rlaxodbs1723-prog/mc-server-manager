@@ -39,7 +39,7 @@ import { execFileSync } from 'child_process'
 import { langFromLocale, translator } from '../src/i18n'
 import { tr as mainTr } from '../src/main/i18n'
 import { getDiscordHook, setDiscordHook, startDiscordNotifications, testDiscordHook } from '../src/main/discord'
-import { BUG_MAX_BYTES, bugFileInfo, bugMessage, redactLog, sendBugReport } from '../src/main/bugreport'
+import { BUG_MAX_BYTES, bugFileInfo, bugMessage, previousRunLog, redactLog, sendBugReport } from '../src/main/bugreport'
 import { d1Store, handleDomain } from '../relay/domain.mjs'
 import { child, parseBedrockLevelDat, serializeBedrockLevelDat } from '../src/main/nbt'
 import { getBedrockExperiments, setBedrockExperiment, setBedrockHardcore } from '../src/main/bedrockexperiments'
@@ -218,6 +218,16 @@ async function quick(): Promise<void> {
     const p = readProperties(dir)
     expect(p['spawn-protection'] === '0' && p['view-distance'] === '16', `옛 서버에 기본값이 안 들어갔어요: ${JSON.stringify(p)}`)
     expect(p['enable-command-block'] === 'true', `명령 블록이 기본으로 안 켜졌어요: ${JSON.stringify(p)}`)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  await check('버그 제보: 직전 실행 로그(가장 최근 log.gz)의 끝부분을 읽는다', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-prevlog-'))
+    expect(previousRunLog(dir) === null, '로그가 없는데 값이 나왔어요')
+    fs.mkdirSync(path.join(dir, 'logs'))
+    const text = Array.from({ length: 300 }, (_, i) => 'line ' + i).join(String.fromCharCode(10))
+    fs.writeFileSync(path.join(dir, 'logs', '2026-12-07-1.log.gz'), require('zlib').gzipSync(text))
+    const r = previousRunLog(dir)
+    expect(!!r && r.lines.length === 200 && r.lines[199] === 'line 299', `직전 로그가 달라요: ${r?.lines.length}`)
     fs.rmSync(dir, { recursive: true, force: true })
   })
   await check('이번 변경: 배드락 서버에는 속도 확인(tick) 명령을 보내지 않는다 / 앱이 보낸 명령의 오류 답만 가린다', () => {

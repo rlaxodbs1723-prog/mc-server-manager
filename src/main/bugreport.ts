@@ -5,6 +5,7 @@ import { app, BrowserWindow, dialog } from 'electron'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import zlib from 'zlib'
 import { getAppSettings } from './appsettings'
 import type { BugFile, MyBugReport } from '../shared-types'
 import { notify } from './notify'
@@ -50,6 +51,7 @@ export function bugMessage(title: string, details: string, fileNames: string[] =
 // 문제가 생긴 서버의 최근 콘솔과 마지막 크래시 보고서를 모아 보낸다. 보내기 전에 컴퓨터 사용자 이름·IP·이메일은 지운다
 const LOG_LINES = 300
 const CRASH_LINES = 250
+const PREV_LINES = 200
 const LOG_MAX_BYTES = 900 * 1024
 const LOG_NAME = 'server-log.txt'
 
@@ -64,6 +66,24 @@ export function redactLog(text: string): string {
     .replace(/[A-Za-z]:[\\/]+Users[\\/]+[^\\/\s"')\]]+/gi, 'C:\\Users\\<user>')
     .replace(IP_RE, '<ip>')
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '<email>')
+}
+
+// 직전 실행의 로그 끝부분. 꺼지거나 튕긴 뒤에 다시 켜고 제보하면 지금 콘솔에는 그 순간이 없다.
+// 서버는 켤 때 지난 latest.log를 날짜-번호.log.gz로 묶어 두므로 가장 최근 것을 읽는다 (갑자기 강제로 꺼졌어도 남는다)
+export function previousRunLog(folderPath: string): { name: string; lines: string[] } | null {
+  try {
+    const dir = path.join(folderPath, 'logs')
+    const newest = fs
+      .readdirSync(dir)
+      .filter((f) => /^\d{4}-\d{2}-\d{2}-\d+\.log\.gz$/.test(f))
+      .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs, size: fs.statSync(path.join(dir, f)).size }))
+      .sort((a, b) => b.t - a.t || b.f.localeCompare(a.f, undefined, { numeric: true }))[0]
+    if (!newest || newest.size > 20 * 1024 * 1024) return null
+    const lines = zlib.gunzipSync(fs.readFileSync(path.join(dir, newest.f))).toString('utf8').trimEnd().split(/\r?\n/)
+    return { name: newest.f, lines: lines.slice(-PREV_LINES) }
+  } catch {
+    return null // 지난 로그가 없거나 깨졌다
+  }
 }
 
 // 서버 하나의 첨부용 로그. 서버를 못 읽으면 오류
@@ -81,6 +101,8 @@ export function buildBugLog(folderPath: string): { text: string; lines: number }
   out.push(`Server: ${info.software ?? 'vanilla'} ${info.mcVersion ?? '?'}${info.loaderVersion ? ` (loader ${info.loaderVersion})` : ''}, memory ${info.memoryMb ?? '?'}MB, ${mods} mods/plugins`)
   out.push('', `===== console (last ${LOG_LINES} lines) =====`)
   out.push(...getLog(folderPath).slice(-LOG_LINES))
+  const prev = previousRunLog(folderPath)
+  if (prev) out.push('', `===== previous run, last ${PREV_LINES} lines (${prev.name}) =====`, ...prev.lines)
   try {
     const dir = path.join(folderPath, 'crash-reports')
     const newest = fs
