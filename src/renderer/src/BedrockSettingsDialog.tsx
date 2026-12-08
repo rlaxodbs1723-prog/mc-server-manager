@@ -44,7 +44,8 @@ const TABS: { title: string; icon: LucideIcon; fields: Field[] }[] = [
         type: 'select',
         def: 'None',
         options: [sel('None', '제한 없음'), sel('Dropped', '채팅 막기'), sel('Disabled', '채팅 끄기')]
-      }
+      },
+      { key: 'server-port', label: '서버 포트 (접속 주소)', desc: '플레이어가 들어오는 포트예요. 서버를 여러 개 동시에 켤 때만 바꾸세요.', type: 'number', def: 19132, min: 1024, max: 65535 }
     ]
   },
   { title: '자동', icon: Timer, fields: [] },

@@ -810,6 +810,28 @@ async function domainChecks(): Promise<void> {
     expect(roomy.free === true && roomy.full === undefined, `자리가 있는데 가득 찼다고 했어요: ${JSON.stringify(roomy)}`)
   })
 
+  await check('이름 주소(D1 예약): 주소 기록이 있는 이름에 포트 기록(SRV)만 새로 만들 때도 자리를 확인한다', async () => {
+    const t0 = Date.UTC(2026, 11, 8)
+    const HOUR = 3600_000
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`cubepanel-domain:${K1}`))
+    const owner = 'cp:' + [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32)
+    const run = async (otherSeenAgo: number) => {
+      const st = memoryStore()
+      const seed: FakeRecord[] = Array.from({ length: 198 }, (_, i) => ({ id: `s${i}`, type: 'TXT', name: `site${i}.cubepanel.kr`, content: 'x' }))
+      for (const [name, ago] of [['mine', 1], ['other', otherSeenAgo]] as const) {
+        seed.push({ id: name, type: 'A', name: `${name}.cubepanel.kr`, content: '8.8.8.8', comment: owner })
+        st.rows.set(name, { name, owner, ip: '8.8.8.8', port: 25565, bedrock: false, target: '', online: true, lastSeen: t0 - ago * HOUR, created: t0 - 100 * HOUR })
+      }
+      const cf = fakeCloudflare(seed)
+      const res = await handleDomain(new Request('https://x/api/domain', { method: 'POST', headers: { 'cf-connecting-ip': '8.8.8.8' }, body: JSON.stringify({ action: 'claim', name: 'mine', key: K1, port: 25566 }) }), env, cf.fetch, t0, st)
+      return { out: (await res.json()) as { ok?: boolean; error?: string }, records: cf.records }
+    }
+    const freed = await run(72)
+    expect(freed.out.ok === true && freed.records.length === 200 && freed.records.some((r) => r.type === 'SRV'), `소식 끊긴 기록을 치우고 만들지 못했어요: ${JSON.stringify(freed.out)} ${freed.records.length}`)
+    const busy = await run(1)
+    expect(busy.out.error === 'full' && busy.records.length === 200, `자리가 없는데 만들려고 했어요: ${JSON.stringify(busy.out)} ${busy.records.length}`)
+  })
+
   await check('이름 주소(D1 예약): D1이 없던 때 만든 옛 기록은 소식이 끊기면 예약으로 옮겨두고 치운다', async () => {
     const t0 = Date.UTC(2026, 9, 17)
     const DAY = 86400_000

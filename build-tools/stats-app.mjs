@@ -4,12 +4,13 @@
 //   - 계정: 로그인 중계의 관리자 통계 (열쇠는 ~/.cubepanel-admin-key, 저장소에는 넣지 않는다)
 //   - 앱 사용: GoatCounter의 익명 사용 통계 (앱 켜기·서버 만들기·서버 켜기 횟수. 토큰은 ~/.cubepanel-goatcounter-token)
 //     통계 보내기를 끈 사용자와 개발용 앱은 세지 않는다
+//   - 켜진 서버: 이름 주소 DB(D1)를 이 컴퓨터의 wrangler 로그인으로 읽는다 (이름 주소를 쓰는 서버만)
 // 127.0.0.1에서만 열린다 (같은 와이파이의 다른 기기도 못 본다)
 import fs from 'fs'
 import http from 'http'
 import os from 'os'
 import path from 'path'
-import { exec } from 'child_process'
+import { exec, execFile } from 'child_process'
 import { fileURLToPath } from 'url'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -132,13 +133,41 @@ async function usage() {
   }
 }
 
+// npx가 받아 둔 wrangler 중 가장 최근 것 (여기서 새로 내려받지는 않는다)
+function findWrangler() {
+  const cache = path.join(process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'npm-cache') : path.join(os.homedir(), '.npm'), '_npx')
+  if (!fs.existsSync(cache)) return null
+  return fs
+    .readdirSync(cache)
+    .map((d) => path.join(cache, d, 'node_modules', 'wrangler', 'bin', 'wrangler.js'))
+    .filter((f) => fs.existsSync(f))
+    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0]
+}
+
+// 앱은 켜져 있는 동안 15분마다 신호를 남기므로, 30분 안에 신호가 있으면 켜진 것으로 본다
+async function onlineServers() {
+  const wrangler = findWrangler()
+  if (!wrangler) throw new Error('wrangler가 없어요. 터미널에서 npx wrangler login을 한 번 해 주세요')
+  const now = Date.now()
+  const live = `online = 1 AND last_seen > ${now - 30 * 60_000}`
+  const sql = `SELECT SUM(${live}) AS online, SUM(CASE WHEN ${live} THEN (CASE WHEN bedrock = 0 AND target = '' AND port <> 25565 THEN 2 ELSE 1 END) ELSE 0 END) AS records, SUM(last_seen > ${now - 86400_000}) AS day, SUM(last_seen > ${now - 7 * 86400_000}) AS week FROM names`
+  const out = await new Promise((resolve, reject) =>
+    execFile(process.execPath, [wrangler, 'd1', 'execute', 'cubepanel-names', '--remote', '--json', '--command', sql], { cwd: root, timeout: 60_000, windowsHide: true }, (err, stdout) =>
+      err ? reject(new Error('이름 주소 DB를 못 읽었어요. 터미널에서 npx wrangler login을 해 주세요')) : resolve(stdout)
+    )
+  )
+  const row = JSON.parse(out.slice(out.indexOf('[')))[0].results[0]
+  return { online: row.online ?? 0, records: row.records ?? 0, day: row.day ?? 0, week: row.week ?? 0 }
+}
+
 async function collect() {
-  const [d, a, u] = await Promise.allSettled([downloads(), accounts(), usage()])
+  const [d, a, u, o] = await Promise.allSettled([downloads(), accounts(), usage(), onlineServers()])
   return {
     at: new Date().toISOString(),
     downloads: d.status === 'fulfilled' ? d.value : { error: String(d.reason?.message ?? d.reason) },
     accounts: a.status === 'fulfilled' ? a.value : { error: String(a.reason?.message ?? a.reason) },
-    usage: u.status === 'fulfilled' ? u.value : { error: String(u.reason?.message ?? u.reason) }
+    usage: u.status === 'fulfilled' ? u.value : { error: String(u.reason?.message ?? u.reason) },
+    servers: o.status === 'fulfilled' ? o.value : { error: String(o.reason?.message ?? o.reason) }
   }
 }
 
@@ -213,7 +242,7 @@ function list(rows, color, empty = '아직 기록이 없어요.') {
 
 function render(d) {
   $('#at').textContent = new Date(d.at).toLocaleString('ko-KR') + ' 기준'
-  const D = d.downloads, A = d.accounts, U = d.usage
+  const D = d.downloads, A = d.accounts, U = d.usage, S = d.servers
   let h = ''
   h += '<h2>한눈에</h2><div class="tiles">'
   h += D.error ? '' : tile('전체 다운로드', fmt(D.total), '윈도우 ' + fmt(D.win + D.removed) + ' · 맥 ' + fmt(D.mac), true)
@@ -225,6 +254,8 @@ function render(d) {
   h += U.error ? '' : tile('오늘 앱 켠 횟수', fmt(U.opensToday), '최근 30일 ' + fmt(U.opens30d))
   h += U.error ? '' : tile('오늘 새로 만든 서버', fmt(U.createsToday), '최근 30일 ' + fmt(U.creates30d))
   h += U.error ? '' : tile('사이트 방문 (30일)', fmt(U.visits30d), '하루 평균 ' + fmt(Math.round(U.visits30d / 30)))
+  h += S.error ? tile('지금 켜진 서버', '-', esc(S.error)) : tile('지금 켜진 서버', fmt(S.online), '이름 주소 쓰는 서버만 · 24시간 ' + fmt(S.day) + ' · 7일 ' + fmt(S.week), true)
+  h += S.error ? '' : tile('이름 주소 DNS 칸', fmt(S.records) + ' / 200', '지금 켜진 서버가 쓰는 칸 (추정)')
   h += '</div>'
 
   if (U.error) h += '<h2>앱 사용</h2><div class="card"><p class="err">' + esc(U.error) + '</p></div>'

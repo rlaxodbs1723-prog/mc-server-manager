@@ -2336,5 +2336,9 @@
  "친구들이 다시 들어올 수 있어요.": "Friends can join again.",
  "[앱] 보이스챗은 서버를 한 번 껐다 켜면 터널로 이어져요.": "[App] Voice chat will go through the tunnel after you stop and start the server once.",
  "새 버전을 받아 뒀어요": "A new version is ready",
- "서버가 모두 꺼지면 알아서 설치돼요. 지금 바로 하려면 앱을 열어서 업데이트를 눌러 주세요.": "It will install automatically once all servers are off. To do it now, open the app and click Update."
+ "서버가 모두 꺼지면 알아서 설치돼요. 지금 바로 하려면 앱을 열어서 업데이트를 눌러 주세요.": "It will install automatically once all servers are off. To do it now, open the app and click Update.",
+ "서버 포트 (접속 주소)": "Server port (join address)",
+ "{0} 서버와 서버 포트({1})가 겹쳐요. 서버 포트를 바꾸거나 \"앱을 켜면 이 서버도 켜기\"를 꺼 주세요.": "The server port ({1}) clashes with {0}. Change the server port or turn off \"Start this server when the app opens\".",
+ ")를 써요. 같은 포트로는 한 서버만 켜질 수 있어요. 이 서버의 서버 포트를 바꾼 뒤 다시 켜 주세요 (예:": "). Only one server can run on a port. Change this server's port and turn this on again (e.g.",
+ "서버 포트 바꾸러 가기": "Go to server port"
 }

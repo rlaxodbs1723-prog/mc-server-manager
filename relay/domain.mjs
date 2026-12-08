@@ -343,7 +343,11 @@ export async function handleDomain(req, env, doFetch = fetch, now = Date.now(), 
         const data = { priority: 0, weight: 5, port, target: host }
         if (srv) {
           if (srv.data?.port !== port) await cf('PATCH', `/${srv.id}`, { data })
-        } else await cf('POST', '', { type: 'SRV', name: srvName, data, ttl: 60, comment: tag })
+        } else {
+          // 주소 기록이 이미 있던 이름에 SRV만 새로 만들 때도 자리를 확인한다 (새 이름은 위에서 2자리를 확인했다)
+          if (a && !(await hasRoom(1))) return json({ error: 'full' }, 200)
+          await cf('POST', '', { type: 'SRV', name: srvName, data, ttl: 60, comment: tag })
+        }
       } else if (srv) await cf('DELETE', `/${srv.id}`)
     }
 
