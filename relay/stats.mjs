@@ -134,11 +134,11 @@ async function serversFromDb(db) {
 }
 
 export async function handleStatsData(req, env) {
-  const pw = env.STATS_PASSWORD
+  const pw = String(env.STATS_PASSWORD ?? '').trim()
   const given = req.headers.get('x-stats-key') ?? ''
   if (!pw || !given || !(await sameText(given, pw))) return new Response('unauthorized', { status: 401, headers: { 'Cache-Control': 'no-store' } })
   const csv = await fetch(`https://raw.githubusercontent.com/${REPO}/main/stats/downloads.csv`).then((r) => (r.ok ? r.text() : '')).catch(() => '')
-  const [d, a, u, o] = await Promise.allSettled([downloads(csv), accounts(env.ADMIN_KEY), usage(env.GOATCOUNTER_TOKEN), serversFromDb(env.DB)])
+  const [d, a, u, o] = await Promise.allSettled([downloads(csv), accounts(String(env.ADMIN_KEY ?? '').trim()), usage(String(env.GOATCOUNTER_TOKEN ?? '').trim()), serversFromDb(env.DB)])
   const pick = (r) => (r.status === 'fulfilled' ? r.value : { error: String(r.reason?.message ?? r.reason) })
   return Response.json({ at: new Date().toISOString(), downloads: pick(d), accounts: pick(a), usage: pick(u), servers: pick(o) }, { headers: { 'Cache-Control': 'no-store' } })
 }
