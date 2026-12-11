@@ -99,6 +99,7 @@ export interface CreateServerOptions {
   iconFrom?: string // 서버 아이콘으로 쓸 그림 파일 (만들기 창에서 고른 것)
   memoryMb?: number // 최대 메모리 (없으면 컴퓨터에 맞는 기본값)
   domainName?: string // 만들고 나서 달아 줄 이름 주소의 이름 (이름.cubepanel.kr). 없으면 숫자 주소를 쓴다
+  crossplay?: boolean // Paper 서버를 만들면서 배드락(폰·콘솔) 접속도 같이 켠다 (Geyser 설치)
   importFrom?: string // 기존 서버 폴더를 가져올 때 그 폴더 (복사해서 쓴다. 원본은 그대로 둔다)
 }
 
@@ -232,6 +233,8 @@ export type ServerEvent =
   | { type: 'invite'; folderPath: string; invite: InviteStatus }
   | { type: 'players'; folderPath: string; players: string[] }
   | { type: 'backups'; folderPath: string } // 백업이 생기거나 지워짐 (목록을 다시 읽으라는 뜻)
+  | { type: 'crossplayProgress'; folderPath: string; progress: Progress } // 같이 접속 기능 설치 진행 상황
+  | { type: 'backupMove'; folderPath: ''; message: string; done: number; total: number } // 백업 폴더를 옮기는 진행 상황 (바이트)
   | { type: 'crashed'; folderPath: string; reason: string; restarting: boolean; analysis: CrashAnalysis }
   | { type: 'account'; folderPath: '' } // 로그인·로그아웃함
   | { type: 'shares'; folderPath: '' } // 공유받은 서버 목록·연결 상태가 바뀜 (서버 목록을 다시 읽으라는 뜻)
@@ -388,6 +391,7 @@ export interface AppSettings {
   notifications: boolean // 윈도우 알림
   usageStats: boolean // 익명 사용 통계 보내기 (앱을 켠 횟수 등, 개인 정보 없음)
   language: 'ko' | 'en' | 'zh' // 앱 언어 (처음에는 윈도우 언어를 따른다)
+  backupFolder: string // 백업을 저장할 폴더 ('' 이면 기본 위치). 바꿀 때는 changeBackupFolder로 (기존 백업도 같이 옮긴다)
 }
 export interface AppInfo {
   settings: AppSettings
@@ -396,6 +400,7 @@ export interface AppInfo {
   curseForgeKey: 'built' | 'user' | null // 기본 연결(중계 서버) / 사용자가 넣은 키 / 없음
   tunnelLinked: boolean // playit 터널을 승인해 둠
   dataFolder: string
+  backupFolderNow: string // 지금 백업이 저장되는 실제 폴더
 }
 
 // 서버 자동 동작 (서버 설정 > 자동)
@@ -557,6 +562,13 @@ export interface InstallResult {
 // 서버 만들기 단계: 버전 정보 → 바닐라 서버 파일 → Java → 로더 받기 → 로더 설치 → 기본 모드
 export type CreatePhase = 'meta' | 'vanilla' | 'java' | 'loader' | 'install' | 'base'
 
+// 자바+배드락 같이 접속(Geyser) 상태
+export interface CrossplayInfo {
+  supported: boolean // 이 서버(Paper·Purpur 1.x)에서 쓸 수 있는지
+  on: boolean
+  port: number // 배드락 접속자가 쓰는 UDP 포트
+}
+
 export interface Progress {
   message: string
   done?: number
@@ -659,6 +671,8 @@ export interface Api {
   setBedrockExperiment: (folderPath: string, id: string, on: boolean) => Promise<void>
   getBedrockManage: (folderPath: string) => Promise<BedrockManageInfo>
   getBedrockLoopback: () => Promise<BedrockLoopbackState>
+  getCrossplay: (folderPath: string) => Promise<CrossplayInfo>
+  setCrossplay: (folderPath: string, on: boolean) => Promise<void>
   allowBedrockLoopback: () => Promise<BedrockLoopbackState> // 관리자 확인 창이 뜬다
   bedrockAction: (folderPath: string, action: BedrockAction) => Promise<void>
   // 기존 서버 가져오기: 폴더 고르기(취소하면 null), 폴더에서 종류·버전 알아내기
@@ -748,6 +762,8 @@ export interface Api {
   prepareClaim: () => Promise<string | null> // 승인 코드를 미리 만들고 승인 페이지 주소를 돌려준다 (이미 연결돼 있으면 null)
   openClaimPage: () => Promise<void>
   setAppSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
+  pickBackupFolder: () => Promise<string | null>
+  changeBackupFolder: (folder: string, moveExisting: boolean) => Promise<void> // '' 이면 기본 위치로. moveExisting이면 지금 있는 백업도 새 위치로 옮긴다
   openDataFolder: () => Promise<void>
   // 파일 탐색기 (rel은 서버 폴더 기준 경로, ""이면 맨 위)
   listDir: (folderPath: string, rel: string) => Promise<DirEntry[]>

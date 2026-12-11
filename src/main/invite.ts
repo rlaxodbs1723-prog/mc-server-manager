@@ -5,6 +5,7 @@ import { notify } from './notify'
 import { HEADERS } from './download'
 import { closePort, isPrivate, localIPv4, openPort, publicIpFromWeb } from './upnp'
 import { isBedrockFolder } from './bedrock'
+import { crossplayOn, crossplayPort } from './crossplay'
 import { readProperties } from './properties'
 import fs from 'fs'
 import path from 'path'
@@ -19,7 +20,7 @@ const RENEW_MS = 20 * 60 * 1000
 
 // 배드락은 server-port를 TCP로 열고, 접속자가 쓰는 UDP 포트도 연다. server.properties의 server-udp-ports(`[IP:]밖포트[:안포트]`, 포트는 하나 또는 범위)에서 읽는다
 function udpPortsOf(folderPath: string, serverPort: number): number[] {
-  if (!isBedrockFolder(folderPath)) return voicechatPort(folderPath, serverPort)
+  if (!isBedrockFolder(folderPath)) return [...voicechatPort(folderPath, serverPort), ...(crossplayOn(folderPath) ? [crossplayPort(folderPath)] : [])]
   const value = (readProperties(folderPath)['server-udp-ports'] ?? '').replace(/^(\[[^\]]*\]|\d+\.\d+\.\d+\.\d+):/, '')
   const m = /^(\d+)(?:-(\d+))?/.exec(value)
   if (!m) return []
@@ -147,6 +148,8 @@ async function open(folderPath: string, name: string): Promise<void> {
   }
   openedPorts.set(folderPath, port)
   openedUdp.set(folderPath, udp)
+  const geyserTcp = !bedrock && crossplayOn(folderPath) ? crossplayPort(folderPath) : null
+  if (geyserTcp != null) openPort(geyserTcp, `MC CubePanel - ${name}`, 'TCP').catch(() => {})
   const udpFailed: number[] = []
   await Promise.all(
     udp.map((p) =>
@@ -165,6 +168,7 @@ async function open(folderPath: string, name: string): Promise<void> {
     setInterval(() => {
       openPort(port, `MC CubePanel - ${name}`, proto).catch(() => {})
       for (const p of udp) openPort(p, `MC CubePanel - ${name}`, 'UDP').catch(() => {})
+      if (geyserTcp != null) openPort(geyserTcp, `MC CubePanel - ${name}`, 'TCP').catch(() => {})
     }, RENEW_MS)
   )
   if (!result.externalIp) {
@@ -318,7 +322,8 @@ async function close(folderPath: string): Promise<void> {
   openedPorts.delete(folderPath)
   const udp = openedUdp.get(folderPath) ?? []
   openedUdp.delete(folderPath)
-  if (port != null) await Promise.all([closePort(port, 'TCP'), ...udp.map((p) => closePort(p, 'UDP'))].map((c) => c.catch(() => false)))
+  const geyserTcp = !isBedrockFolder(folderPath) && crossplayOn(folderPath) ? [crossplayPort(folderPath)] : []
+  if (port != null) await Promise.all([closePort(port, 'TCP'), ...udp.map((p) => closePort(p, 'UDP')), ...geyserTcp.map((p) => closePort(p, 'TCP'))].map((c) => c.catch(() => false)))
 }
 
 // 앱을 닫을 때 남은 포트를 모두 닫는다

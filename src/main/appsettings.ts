@@ -11,7 +11,8 @@ const DEFAULTS: AppSettings = {
   closeBehavior: 'always-tray', // 창을 닫아도 앱은 트레이에서 계속 돈다 (서버 자동 시작·공유·알림이 끊기지 않게). 설정에서 바꿀 수 있다
   notifications: true,
   usageStats: true,
-  language: 'ko'
+  language: 'ko',
+  backupFolder: ''
 }
 
 const file = (): string => path.join(app.getPath('userData'), 'app-settings.json')
@@ -35,7 +36,8 @@ export function setAppSettings(patch: Partial<AppSettings>): AppSettings {
     closeBehavior: patch.closeBehavior === 'always-tray' || patch.closeBehavior === 'tray-if-running' ? patch.closeBehavior : cur.closeBehavior,
     notifications: patch.notifications != null ? !!patch.notifications : cur.notifications,
     usageStats: patch.usageStats != null ? !!patch.usageStats : cur.usageStats,
-    language: patch.language === 'ko' || patch.language === 'en' || patch.language === 'zh' ? patch.language : cur.language
+    language: patch.language === 'ko' || patch.language === 'en' || patch.language === 'zh' ? patch.language : cur.language,
+    backupFolder: typeof patch.backupFolder === 'string' ? patch.backupFolder : cur.backupFolder
   }
   fs.writeFileSync(file(), JSON.stringify(next, null, 2))
   cache = next

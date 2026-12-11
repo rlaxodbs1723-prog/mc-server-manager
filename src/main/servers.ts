@@ -1,3 +1,4 @@
+import { setCrossplay } from './crossplay'
 import { app, shell } from 'electron'
 import fs from 'fs'
 import os from 'os'
@@ -337,6 +338,10 @@ export async function createServer(
     } catch {
       // 그림을 못 읽어도 서버는 만든다 (나중에 설정에서 바꿀 수 있다)
     }
+  }
+  if (options.crossplay && software === 'paper') {
+    // 못 받아도 서버는 만든다 (나중에 서버 설정 > 접속에서 켤 수 있다)
+    await setCrossplay(folderPath, true, report).catch(() => undefined)
   }
   fs.rmSync(path.join(folderPath, CREATING_FILE), { force: true })
   report({ message: '완료' })

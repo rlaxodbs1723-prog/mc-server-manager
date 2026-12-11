@@ -904,6 +904,9 @@ button.player.history .hint { flex-shrink: 0; white-space: nowrap; }
 .app-settings .label { font-size: 12px; font-weight: 700; color: var(--text-3); }
 .key-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .key-row .input { flex: 1; }
+.backup-where { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; justify-content: flex-end; margin: 0 12px; }
+.backup-where .where-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--text-2); }
+.backup-where .btn { flex: none; white-space: nowrap; }
 .modal:has(> .app-settings) { width: min(520px, calc(100vw - 48px)); }
 .inline-controls { display: flex; align-items: center; gap: 10px; }
 .time-input { width: 120px; color-scheme: dark; }

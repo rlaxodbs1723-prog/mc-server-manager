@@ -31,7 +31,7 @@ import type { CrashAnalysis } from '../src/shared-types'
 import yazl from 'yazl'
 import * as mods from '../src/main/mods'
 import { curseForgeKeySource, getFile, hasCurseForgeKey, mapFiles, removeCurseForgeKey, searchMaps, setCurseForgeKey } from '../src/main/curseforge'
-import { autoBackupBeforeStart, backupRoot, createBackup, deleteBackup, getBackupSettings, listBackups, restoreBackup, setBackupSettings } from '../src/main/backup'
+import { autoBackupBeforeStart, backupBase, backupRoot, changeBackupFolder, copyTree, createBackup, isExternalProbe, deleteBackup, getBackupSettings, listBackups, restoreBackup, setBackupSettings } from '../src/main/backup'
 import { analyzeCrash, analyzeJoinFailure } from '../src/main/crash'
 import http from 'http'
 import dgram from 'dgram'
@@ -52,6 +52,7 @@ import { addAddonFile, bedrockProps, bedrockTellraw, checkAddons, listAddons, ne
 import { getBedrockManage, listBedrockRules, runBedrockAction } from '../src/main/bedrockmanage'
 import { isExempt } from '../src/main/bedrockloopback'
 import { labelOf } from '../src/renderer/src/gameruleLabels'
+import { hasColor, plain, segments } from '../src/renderer/src/ansi'
 import { checkBedrockUpdate, importBedrockWorld, installBedrockHit, updateBedrock } from '../src/main/bedrockops'
 import { searchBedrockStore } from '../src/main/curseforge'
 import { claimDomain, cleanDomainName, getDomain, refreshDomain, releaseDomain } from '../src/main/domain'
@@ -1174,6 +1175,66 @@ async function backupChecks(): Promise<void> {
     expect(read(path.join(dir, 'world', 'level.dat')) === 'v1', '정상 월드를 되돌리지 않았어요')
   })
 
+  await check('백업 위치 바꾸기: 기존 백업이 새 위치로 옮겨지고, 이후 백업도 거기에 저장된다. 기본으로 되돌리면 다시 옮겨 온다', async () => {
+    const dir = javaServer('relocate')
+    const first = await createBackup(dir)
+    const oldBase = backupBase()
+    const target = path.join(base, 'moved-backups')
+    await changeBackupFolder(target)
+    expect(backupBase() === path.resolve(target), '새 위치로 바뀌지 않았어요')
+    expect(listBackups(dir).some((b) => b.id === first.id), '기존 백업이 새 위치에서 안 보여요')
+    expect(fs.existsSync(path.join(target, path.basename(dir), first.id, 'backup.json')), '파일이 새 위치로 안 옮겨졌어요')
+    expect(!fs.existsSync(path.join(oldBase, path.basename(dir), first.id)), '옛 위치에 백업이 남았어요')
+    const second = await createBackup(dir)
+    expect(fs.existsSync(path.join(target, path.basename(dir), second.id)), '새 백업이 새 위치에 안 만들어졌어요')
+    // 안쪽·바깥쪽 폴더, 같은 이름 충돌은 막는다 (아무것도 안 옮긴 채로)
+    expect(await throws(() => changeBackupFolder(path.join(target, 'inner'))), '현재 폴더 안쪽을 받아들였어요')
+    expect(await throws(() => changeBackupFolder(path.dirname(target))), '현재 폴더 바깥쪽을 받아들였어요')
+    const clash = path.join(base, 'clash')
+    fs.mkdirSync(path.join(clash, path.basename(dir)), { recursive: true })
+    expect(await throws(() => changeBackupFolder(clash)), '같은 이름 폴더가 있는데 받아들였어요')
+    expect(backupBase() === path.resolve(target) && listBackups(dir).length === 2, '실패했는데 설정이나 백업이 바뀌었어요')
+    await changeBackupFolder('')
+    expect(backupBase() === oldBase && listBackups(dir).length === 2, '기본 위치로 되돌아오지 않았어요')
+  })
+
+  await check('백업 위치 바꾸기: 옮기지 않고 바꾸면 옛 백업은 그대로 두고, 진행 상황을 알리며, 남은 .moving 임시 폴더는 지운다', async () => {
+    const dir = javaServer('relocate-keep')
+    const first = await createBackup(dir)
+    const oldBase = backupBase()
+    const target = path.join(base, 'keep-old')
+    fs.mkdirSync(path.join(target, 'x.moving'), { recursive: true }) // 예전에 옮기다 꺼져서 남은 임시 폴더
+    const events: number[] = []
+    const off = onServerEvent((e) => {
+      if (e.type === 'backupMove') events.push(e.total)
+    })
+    await changeBackupFolder(target, false)
+    expect(backupBase() === path.resolve(target), '위치가 안 바뀌었어요')
+    expect(fs.existsSync(path.join(oldBase, path.basename(dir), first.id, 'backup.json')), '옛 백업을 건드렸어요')
+    expect(listBackups(dir).length === 0, '옮기지 않았는데 옛 백업이 목록에 보여요')
+    expect(!fs.existsSync(path.join(target, 'x.moving')), '남은 임시 폴더를 안 지웠어요')
+    await changeBackupFolder('', true)
+    off()
+    expect(listBackups(dir).some((b) => b.id === first.id), '기본으로 되돌렸는데 옛 백업이 안 보여요')
+    expect(events.length > 0 && events.every((t) => t > 0 || t === 0), '진행 상황을 알리지 않았어요')
+  })
+
+  await check('백업 위치 바꾸기: 다른 드라이브용 복사(copyTree)가 폴더 구조·내용·바이트 수를 그대로 옮긴다', async () => {
+    const src = path.join(base, 'ct-src')
+    fs.mkdirSync(path.join(src, 'a', 'b'), { recursive: true })
+    fs.writeFileSync(path.join(src, 'one.txt'), '12345')
+    fs.writeFileSync(path.join(src, 'a', 'b', 'two.bin'), Buffer.alloc(1000, 7))
+    let bytes = 0
+    await copyTree(src, path.join(base, 'ct-dst'), (n) => (bytes += n))
+    expect(bytes === 1005, `복사한 바이트: ${bytes}`)
+    expect(fs.readFileSync(path.join(base, 'ct-dst', 'one.txt'), 'utf8') === '12345' && fs.statSync(path.join(base, 'ct-dst', 'a', 'b', 'two.bin')).size === 1000, '내용이 달라요')
+  })
+
+  await check('백업 위치 바꾸기: 외장 드라이브(USB·SD·이동식)는 알아보고, 컴퓨터 안 드라이브는 막지 않는다', () => {
+    expect(isExternalProbe('USB|3') && isExternalProbe('USB 2|3') && isExternalProbe('|2') && isExternalProbe('SD|3'), '외장을 못 알아봤어요')
+    expect(!isExternalProbe('NVMe|3') && !isExternalProbe('SATA|3') && !isExternalProbe('') && !isExternalProbe('|3'), '컴퓨터 안 드라이브를 외장으로 봤어요')
+  })
+
   await check('백업: 자동 백업은 정한 개수만 남기고, 이유가 적힌 백업은 지우지 않는다', async () => {
     const dir = javaServer('prune')
     setBackupSettings(dir, { ...getBackupSettings(dir), keep: 2 })
@@ -1323,6 +1384,20 @@ async function bedrockChecks(): Promise<void> {
     expect(await throws(() => removeAddon(folder, '../x')), '이상한 id를 받았어요')
   })
 
+  await check('콘솔 색: ANSI·§ 색 코드를 색 조각으로 나누고, 글자만 뽑으면 코드가 없다', () => {
+    const e = String.fromCharCode(27)
+    const line = '[12:00:00 INFO]: [Plugin] ' + e + '[33;1mThere is an update' + e + '[m available §aok§r end'
+    const seg = segments(line)
+    expect(seg.map((x) => x.text).join('') === '[12:00:00 INFO]: [Plugin] There is an update available ok end', '조각 글자를 이으면 코드 뺀 글자가 된다')
+    const hit = seg.find((x) => x.text === 'There is an update')
+    expect(!!hit && !!hit.color && hit.bold === true, '노랑·굵게')
+    expect(seg.find((x) => x.text === ' available ')?.color === undefined, '[m 뒤는 색이 풀린다')
+    expect(!!seg.find((x) => x.text === 'ok')?.color, '§a는 초록')
+    expect(plain(line) === '[12:00:00 INFO]: [Plugin] There is an update available ok end', 'plain은 코드를 뺀다')
+    expect(!hasColor('그냥 글자') && plain('그냥 글자') === '그냥 글자', '코드 없는 줄은 그대로')
+    expect(plain(e + '[2K' + e + '[0m끝') === '끝', '커서 이동 코드도 뺀다')
+    expect(segments(e + '[38;5;208m주황' + e + '[38;2;1;2;3m트루')[1].color === 'rgb(1,2,3)', '256색·트루컬러')
+  })
   await check('배드락: 게임 규칙 이름(소문자·대소문자 섞임)이 한국어 이름표에 연결된다', () => {
     for (const [name, label] of [['pvp', '플레이어끼리 공격(PvP)'], ['mobgriefing', '몹이 블록 망가뜨리기'], ['keepinventory', '죽어도 아이템 유지'], ['doMobSpawning', '몹 생성'], ['commandBlocksEnabled', '명령 블록 작동'], ['doDayLightCycle', '시간 흐름']]) {
       expect(labelOf(name).label === label, `${name} → ${labelOf(name).label} (기대: ${label})`)

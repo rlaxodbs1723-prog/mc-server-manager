@@ -11,6 +11,7 @@ import { cleanError } from './util'
 
 interface Props {
   software: Software
+  crossplay?: boolean // Paper + 배드락 같이 접속 (Geyser가 맞는 버전만 고른다)
   existingNames: string[] // 이름이 겹치지 않게
   onClose: () => void
 }
@@ -47,7 +48,7 @@ function Switch({ checked, onChange, disabled }: { checked: boolean; onChange: (
 }
 
 // 서버 종류를 고르면 뜨는 창. 기본 정보 → 게임 방식 → 월드 → 접속 순서로 정하고 서버를 만든다.
-export default function SetupWizard({ software, existingNames, onClose }: Props) {
+export default function SetupWizard({ software, crossplay, existingNames, onClose }: Props) {
   const info = SOFTWARE_INFO[software]
   const isBuild = software === 'paper' || software === 'purpur'
   const bedrock = software === 'bedrock' // 배드락: 최신 버전 하나만, 로더·메모리·월드 가져오기 없음
@@ -102,11 +103,12 @@ export default function SetupWizard({ software, existingNames, onClose }: Props)
       .then(([all, arclight]) => {
         // Arclight는 만든 버전만 고를 수 있다 (목록에 없는 새 버전이면 그대로 넣는다)
         const list = arclight ? arclight.map(({ id }) => all.find((v) => v.id === id) ?? { id, type: 'release' as const, url: '', releaseTime: '' }) : all
-        setVersions(list)
+        const shown = crossplay ? list.filter((v) => /^1\./.test(v.id) || /^26\.[0-3](\D|$)/.test(v.id)) : list
+        setVersions(shown)
         setArclightPreview(new Set((arclight ?? []).filter((a) => !a.stable).map((a) => a.id)))
         // Arclight는 정식 빌드가 있는 가장 최신 버전을 먼저 고른다 (최신 마인크래프트는 시험판만 있을 때가 많다)
-        const first = arclight?.find((a) => a.stable)?.id ?? list[0]?.id ?? ''
-        setVersion((v) => (list.some((x) => x.id === v) ? v : first))
+        const first = arclight?.find((a) => a.stable)?.id ?? shown[0]?.id ?? ''
+        setVersion((v) => (shown.some((x) => x.id === v) ? v : first))
       })
       .catch((e) => setLoadError(`버전 목록을 불러오지 못했어요. 인터넷 연결을 확인해 주세요. (${cleanError(e)})`))
   }, [includeSnapshots])
@@ -184,6 +186,7 @@ export default function SetupWizard({ software, existingNames, onClose }: Props)
         'online-mode': String(onlineMode)
       },
       importWorldFrom: importWorld?.path,
+      crossplay: crossplay || undefined,
       memoryMb,
       domainName: domain.domainName
     })

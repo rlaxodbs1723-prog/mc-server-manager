@@ -56,8 +56,9 @@ import { assertFree, busyJobs, setOnJobDone, withLock } from './lock'
 import { getSiteStatus } from './sitestatus'
 import { attachNeededBy, runPreflight } from './preflight'
 import { autoStartServers, setStarter } from './automation'
-import { createBackup, deleteBackup, getBackupSettings, listBackups, openBackupFolder, restoreBackup, setBackupSettings } from './backup'
+import { backupBase, changeBackupFolder, createBackup, deleteBackup, getBackupSettings, listBackups, openBackupFolder, restoreBackup, setBackupSettings } from './backup'
 import { tr } from './i18n'
+import { crossplayInfo, setCrossplay } from './crossplay'
 
 const DISCORD_INVITE = 'https://discord.gg/Z6EdhRP9Ep'
 let quitting = false // 서버를 끄고 닫기로 확정됨
@@ -453,6 +454,12 @@ ipcMain.handle('updateBedrock', (event, folderPath: string) => {
   return withLock(target, '서버 업데이트', () => updateBedrock(target, (progress) => event.sender.send('versionProgress', { ...progress, folderPath: target })))
 })
 ipcMain.handle('getBedrockLoopback', () => getLoopbackState())
+ipcMain.handle('getCrossplay', (_event, folderPath: string) => crossplayInfo(checkServerFolder(folderPath)))
+ipcMain.handle('setCrossplay', (_event, folderPath: string, on: boolean) => {
+  const target = checkServerFolder(folderPath)
+  if (getState(target) !== 'stopped') throw new Error(tr('서버를 끄고 바꿔 주세요.'))
+  return withLock(target, '같이 접속 설정', () => setCrossplay(target, !!on, (progress) => emitEvent({ type: 'crossplayProgress', folderPath: target, progress })))
+})
 ipcMain.handle('allowBedrockLoopback', () => allowLoopback())
 ipcMain.handle('getBedrockExperiments', (_event, folderPath: string) => getBedrockExperiments(checkServerFolder(folderPath)))
 ipcMain.handle('setBedrockHardcore', (_event, folderPath: string, on: boolean) => setBedrockHardcore(checkServerFolder(folderPath), !!on))
@@ -592,11 +599,20 @@ ipcMain.handle('getAppInfo', () => ({
   packaged: app.isPackaged,
   curseForgeKey: curseForgeKeySource(),
   tunnelLinked: tunnelLinked(),
-  dataFolder: app.getPath('userData')
+  dataFolder: app.getPath('userData'),
+  backupFolderNow: backupBase()
 }))
+ipcMain.handle('pickBackupFolder', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  const opts = { title: tr('백업을 저장할 폴더를 골라 주세요'), properties: ['openDirectory' as const, 'createDirectory' as const] }
+  const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+  return res.canceled || !res.filePaths[0] ? null : res.filePaths[0]
+})
+ipcMain.handle('changeBackupFolder', (_event, folder: string, moveExisting: boolean) => changeBackupFolder(String(folder ?? ''), moveExisting !== false))
 ipcMain.handle('setAppSettings', (_event, patch) => {
   const before = getAppSettings().language
-  const next = setAppSettings(patch ?? {})
+  const { backupFolder: _ignored, ...rest } = patch ?? {} // 백업 위치는 기존 백업을 옮겨야 해서 changeBackupFolder로만 바꾼다
+  const next = setAppSettings(rest)
   if (next.language !== before && tray) {
     // 트레이 메뉴 글자를 새 언어로
     tray.destroy()

@@ -4,7 +4,7 @@ import DiscordLogo from './DiscordLogo'
 import ImportServerDialog from './ImportServerDialog'
 import ModpackDialog from './ModpackDialog'
 import SetupWizard from './SetupWizard'
-import { FolderInput, Package, Users } from 'lucide-react'
+import { FolderInput, Package, Smartphone, Users } from 'lucide-react'
 import JoinShareDialog from './JoinShareDialog'
 import LoginGate from './LoginGate'
 import { SoftwareBadge, useToast } from './ui'
@@ -25,6 +25,7 @@ interface Props {
 // 서버 종류를 고르면 설정 창(SetupWizard)이 떠서 나머지를 정한다
 export default function CreateServer({ existingNames }: Props) {
   const [picked, setPicked] = useState<Software | null>(null)
+  const [crossplay, setCrossplay] = useState(false) // Paper + 배드락 같이 접속
   const [modpack, setModpack] = useState(false)
   const [joining, setJoining] = useState(false)
   const toast = useToast()
@@ -70,13 +71,23 @@ export default function CreateServer({ existingNames }: Props) {
             <div className="sw-group-label">{g.label}</div>
             <div className="sw-grid">
               {g.items.map((s) => (
-                <button key={s} className="sw-tile" onClick={() => setPicked(s)}>
+                <button key={s} className="sw-tile" onClick={() => { setCrossplay(false); setPicked(s) }}>
                   <SoftwareBadge software={s} size={40} />
                   <div>
                     <div className="t">{(SOFTWARE_INFO[s]?.label ?? String(s))}</div>
                   </div>
                 </button>
               ))}
+              {g.items.includes('paper') && (
+                <button className="sw-tile" onClick={() => { setCrossplay(true); setPicked('paper') }}>
+                  <span className="sw-badge" style={{ width: 40, height: 40, borderRadius: 12, color: '#4ade80', background: '#4ade8024' }}>
+                    <Smartphone size={22} />
+                  </span>
+                  <div>
+                    <div className="t">Java + Bedrock</div>
+                  </div>
+                </button>
+              )}
             </div>
           </div>
         ))}
@@ -121,8 +132,9 @@ export default function CreateServer({ existingNames }: Props) {
 
       {picked && (
         <SetupWizard
-          key={picked}
+          key={`${picked}${crossplay}`}
           software={picked}
+          crossplay={crossplay}
           existingNames={existingNames}
           onClose={() => setPicked(null)}
         />

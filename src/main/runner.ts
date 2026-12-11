@@ -32,7 +32,7 @@ const LOGGED_IN = /\]: ([.*]?[A-Za-z0-9_]{1,16})\[[^\]]*\] logged in with entity
 const LOST_CONNECTION = /\]: ([.*]?[A-Za-z0-9_]{1,16}) lost connection: /
 // 배드락 서버: "Player connected: Steve, xuid: 123" / "Player disconnected: Steve, xuid: 123" (이름에 공백이 있을 수 있다)
 const BEDROCK_JOIN_LEFT = /Player (connected|disconnected): (.+?), xuid: (\d*)/
-const stripColors =(s: string): string => s.replace(/\x1b\[[0-9;]*m/g, '').replace(/§./g, '')
+export const stripColors = (s: string): string => s.replace(/\x1b\[[0-9;]*m/g, '').replace(/§./g, '')
 
 const running = new Map<string, Running>() // 서버 폴더 -> 실행 정보
 // 꺼진 서버의 마지막 실행 로그 (앱이 켜져 있는 동안). 앱 안내 줄([앱] …)은 로그 파일에 없어서 여기에 남겨 둔다
@@ -103,7 +103,7 @@ function pushLog(folderPath: string, line: string): void {
     r.log.push(line)
     if (r.log.length > LOG_LIMIT) r.log.splice(0, r.log.length - LOG_LIMIT)
     // 바닐라/Fabric 모두 다 켜지면 "Done (3.2s)! For help, type "help"" 를 찍는다
-    if (r.state === 'starting' && (r.bedrock ? /Server started\./.test(line) : /Done \([\d.,]+s\)!/.test(line))) setState(folderPath, 'running')
+    if (r.state === 'starting' && (r.bedrock ? /Server started\./.test(stripColors(line)) : /Done \([\d.,]+s\)!/.test(stripColors(line)))) setState(folderPath, 'running')
     // Forge는 모드를 불러오다 실패해도 안 꺼지고 계속 떠 있다 (다른 모드의 백그라운드 작업이 남아서). 앱이 모르면 "켜는 중"에서 영원히 멈춘다.
     // 실패 줄이 찍히면 마지막 오류 줄이 다 나올 때까지 잠깐 기다렸다가 끄고, 튕긴 것으로 처리한다
     if (r.state === 'starting' && !r.failTimer && /Failed to start the minecraft server/i.test(stripColors(line))) {
@@ -118,7 +118,7 @@ function pushLog(folderPath: string, line: string): void {
     }
     if (!r.bedrock && JOIN_ERROR.test(clean) && Date.now() - (lastJoinError.get(folderPath) ?? 0) > 30_000) {
       lastJoinError.set(folderPath, Date.now())
-      setTimeout(() => running.get(folderPath) === r && joinErrorHandler?.(folderPath, r.log), 1500).unref()
+      setTimeout(() => running.get(folderPath) === r && joinErrorHandler?.(folderPath, r.log.map(stripColors)), 1500).unref()
     }
     const m = r.bedrock ? BEDROCK_JOIN_LEFT.exec(clean) : JOIN_LEFT.exec(clean)
     const login = r.bedrock || m ? null : LOGGED_IN.exec(clean)
@@ -292,7 +292,7 @@ export async function startServer(folderPath: string, { java, args, bedrock = fa
 
   // 한국어 Windows에서 Java 출력이 CP949로 나와 글자가 깨지지 않도록 UTF-8로 고정한다.
   // 언어도 영어로 고정한다. Fabric 등이 오류를 한국어로 번역하면 튕김 분석이 문장을 알아보지 못한다
-  const encoding = bedrock ? [] : ['-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8', '-Duser.language=en', '-Duser.country=US']
+  const encoding = bedrock ? [] : ['-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8', '-Duser.language=en', '-Duser.country=US', '-Dterminal.ansi=true']
   const fullArgs = [...encoding, ...args]
   const mark = path.join(folderPath, RUNNING_MARK)
   const uncleanLast = fs.existsSync(mark)
@@ -349,7 +349,7 @@ export async function startServer(folderPath: string, { java, args, bedrock = fa
     running.delete(folderPath)
     setState(folderPath, 'stopped')
     emit({ type: 'players', folderPath, players: [] })
-    if (crashed && r) crashHandler?.(folderPath, { log: r.log, startedAt: r.startedAt, wasRunning: r.state === 'running' })
+    if (crashed && r) crashHandler?.(folderPath, { log: r.log.map(stripColors), startedAt: r.startedAt, wasRunning: r.state === 'running' })
   })
 }
 

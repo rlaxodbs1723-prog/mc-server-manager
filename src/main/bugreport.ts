@@ -9,7 +9,7 @@ import zlib from 'zlib'
 import { getAppSettings } from './appsettings'
 import type { BugFile, MyBugReport } from '../shared-types'
 import { notify } from './notify'
-import { getLog } from './runner'
+import { getLog, stripColors } from './runner'
 import { readServerInfo } from './servers'
 
 export const BUG_MAX_BYTES = 4 * 1024 * 1024 // 중계 서버(Netlify 함수) 요청 한도 안에 들어가게 (파일당 4MB)
@@ -100,7 +100,7 @@ export function buildBugLog(folderPath: string): { text: string; lines: number }
   out.push(`App: MC CubePanel ${app.getVersion()} / ${os.release()} (${process.arch})`)
   out.push(`Server: ${info.software ?? 'vanilla'} ${info.mcVersion ?? '?'}${info.loaderVersion ? ` (loader ${info.loaderVersion})` : ''}, memory ${info.memoryMb ?? '?'}MB, ${mods} mods/plugins`)
   out.push('', `===== console (last ${LOG_LINES} lines) =====`)
-  out.push(...getLog(folderPath).slice(-LOG_LINES))
+  out.push(...getLog(folderPath).slice(-LOG_LINES).map(stripColors))
   const prev = previousRunLog(folderPath)
   if (prev) out.push('', `===== previous run, last ${PREV_LINES} lines (${prev.name}) =====`, ...prev.lines)
   try {

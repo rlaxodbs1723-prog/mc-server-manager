@@ -3,6 +3,7 @@ import DiscordLogo from './DiscordLogo'
 import { DiscordDialog } from './DiscordHook'
 import ShareDialog from './ShareDialog'
 import { PERM_INFO, PermsContext, permsLabel } from './perms'
+import { hasColor, plain, segments, type Seg } from './ansi'
 import LoginGate, { useAccount } from './LoginGate'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { SOFTWARE_INFO, type BedrockUpdateInfo, type ModKindInfo, type PreflightResult, type Progress, type ServerListItem, type SharePerm } from '../../shared-types'
@@ -54,7 +55,8 @@ interface Props {
 }
 
 // 줄 종류에 따라 색을 다르게 (경고·오류·입력한 명령·앱 메시지)
-function lineClass(line: string): string | undefined {
+function lineClass(raw: string): string | undefined {
+  const line = plain(raw)
   if (line.startsWith('> ')) return 'l-cmd'
   if (line.startsWith('[앱]')) return 'l-app'
   // 서버를 멈추는 진짜 문제(예외, 치명 오류, 오류가 난 곳 표시)만 빨강. 모드가 평소에 찍는 [.../ERROR] 줄은 흔하고 대부분 서버가 계속 돌아서 노랑
@@ -81,7 +83,7 @@ function highlight(line: string, q: string) {
 // 경고·오류 줄은 사이에 다른 줄이 끼어 있어도 최근 60줄 안에서 같은 줄이면 묶고, 그 밖의 줄은 바로 앞 줄과 같을 때만 묶는다
 // 오류가 난 곳 목록(at ...)은 같은 줄이 많아도 흐름이 깨지지 않게 묶지 않는다
 // 줄 맨 앞의 시간 표시([18:34:35] 또는 [12Oct2026 18:34:35.365])를 뺀다
-const stripTime = (l: string): string => l.replace(/^\[[^\]]*\d{2}:\d{2}:\d{2}(?:\.\d+)?\]\s*/, '').trim()
+const stripTime = (l: string): string => plain(l).replace(/^\[[^\]]*\d{2}:\d{2}:\d{2}(?:\.\d+)?\]\s*/, '').trim()
 
 function collapseLines(log: string[]): { line: string; count: number }[] {
   const out: { line: string; count: number }[] = []
@@ -108,11 +110,17 @@ function collapseLines(log: string[]): { line: string; count: number }[] {
   return out
 }
 
+// 색이 든 줄의 한 조각. 색은 서버가 보낸 대로 두고, 검색어는 그 위에 강조한다
+function ColorSpan({ seg, query }: { seg: Seg; query: string }): React.ReactElement {
+  const style: React.CSSProperties = { color: seg.color, fontWeight: seg.bold ? 700 : undefined, fontStyle: seg.italic ? 'italic' : undefined, textDecoration: seg.underline ? 'underline' : undefined }
+  return <span style={style}>{highlight(seg.text, query)}</span>
+}
+
 // 줄마다 따로 기억해 둔다: 서버가 켜질 때처럼 줄이 쏟아져도, 바뀌지 않은 줄(최대 1500개)은 다시 그리지 않는다
 const ConsoleRow = memo(function ConsoleRow({ line, count, query }: { line: string; count: number; query: string }) {
   return (
     <div className={lineClass(line)}>
-      {highlight(line, query)}
+      {hasColor(line) ? segments(line).map((g, i) => <ColorSpan key={i} seg={g} query={query} />) : highlight(line, query)}
       {count > 1 && <span className="l-count">x{count}</span>}
     </div>
   )
@@ -262,7 +270,7 @@ export default function ServerPanel({ server, onChanged, onDeleted, request, onR
   const shownLog = useMemo(
     () =>
       query || onlyProblems
-        ? log.filter((l) => (!onlyProblems || /l-(error|warn)/.test(lineClass(l) ?? '')) && (!query || l.toLowerCase().includes(query)))
+        ? log.filter((l) => (!onlyProblems || /l-(error|warn)/.test(lineClass(l) ?? '')) && (!query || plain(l).toLowerCase().includes(query)))
         : log,
     [log, query, onlyProblems]
   )

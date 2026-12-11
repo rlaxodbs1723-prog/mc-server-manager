@@ -2,7 +2,7 @@ import { Archive, FolderOpen, RotateCcw, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { BackupItem, BackupSettings } from '../../shared-types'
 import Select from './Select'
-import { Confirm, Empty, Skeleton, useToast } from './ui'
+import { Confirm, Empty, Modal, Skeleton, useToast } from './ui'
 import { cleanError } from './util'
 import { useTasks } from './tasks'
 
@@ -21,6 +21,42 @@ export default function BackupTab({ folderPath, serverOn }: { folderPath: string
   const [restoring, setRestoring] = useState<BackupItem | null>(null)
   const [removing, setRemoving] = useState<BackupItem | null>(null)
   const [settings, setSettings] = useState<BackupSettings | null>(null)
+  const [where, setWhere] = useState<{ now: string; custom: boolean } | null>(null) // 백업이 저장되는 폴더 (모든 서버 공통)
+  const [moving, setMoving] = useState(false)
+  const loadWhere = () => window.api.getAppInfo().then((i) => setWhere({ now: i.backupFolderNow, custom: !!i.settings.backupFolder }), () => undefined)
+  useEffect(() => {
+    if (!folderPath.startsWith('remote:')) loadWhere()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folderPath])
+  const [pending, setPending] = useState<string | null>(null) // 고른 새 폴더 ('' 이면 기본 위치): 기존 백업을 옮길지 물어보는 중
+  // 위치를 바꾼다. 옮기기를 고르면 모든 서버의 지금 백업이 새 위치로 가고, 진행 상황은 작업 목록에 보인다 (큰 백업은 시간이 걸린다)
+  async function applyLocation(folder: string, moveExisting: boolean) {
+    setPending(null)
+    setMoving(true)
+    try {
+      await runJob(folderPath, moveExisting ? '백업 옮기기' : '백업 위치 바꾸기', moveExisting ? '옮겼어요' : '바꿨어요', async (report) => {
+        const off = window.api.onServerEvent((e) => {
+          if (e.type === 'backupMove') report({ message: e.message, done: e.done, total: e.total, unit: 'bytes' })
+        })
+        try {
+          await window.api.changeBackupFolder(folder, moveExisting)
+        } finally {
+          off()
+        }
+      })
+      toast(folder ? '백업 위치를 바꿨어요' : '백업 위치를 기본으로 되돌렸어요')
+      await loadWhere()
+      await load()
+    } catch (e) {
+      toast(cleanError(e), 'error')
+    } finally {
+      setMoving(false)
+    }
+  }
+  async function pickBackups() {
+    const folder = await window.api.pickBackupFolder().catch(() => null)
+    if (folder) setPending(folder)
+  }
   const [startBackup, setStartBackup] = useState<boolean | null>(null) // 켜기 전에 자동 백업 (서버 설정의 자동 탭과 같은 값)
   useEffect(() => {
     window.api.getBackupSettings(folderPath).then(setSettings)
@@ -98,6 +134,23 @@ export default function BackupTab({ folderPath, serverOn }: { folderPath: string
             월드 백업
             {!!list?.length && <span className="hint">{`${list.length} · ${size(list.reduce((n, b) => n + b.sizeBytes, 0))}`}</span>}
           </h3>
+          {where && !folderPath.startsWith('remote:') && (
+            <div className="backup-where">
+              <span className="where-path" title={where.now}>
+                {where.now}
+                {!where.custom && <span className="hint"> (기본)</span>}
+              </span>
+              <button className="btn sm ghost" disabled={moving || !!busy} onClick={pickBackups}>
+                <FolderOpen size={15} />
+                {moving ? '옮기는 중…' : '위치 바꾸기'}
+              </button>
+              {where.custom && (
+                <button className="btn sm ghost" disabled={moving || !!busy} onClick={() => setPending('')}>
+                  기본으로
+                </button>
+              )}
+            </div>
+          )}
           <div className="backup-actions">
             {/* 공유받은 서버의 백업 폴더는 방장 컴퓨터에 있어서 열 수 없다 */}
             {!folderPath.startsWith('remote:') && (
@@ -188,6 +241,27 @@ export default function BackupTab({ folderPath, serverOn }: { folderPath: string
         )}
       </section>
 
+      {pending !== null && (
+        <Modal onClose={() => setPending(null)}>
+          <h2>{pending ? '백업 위치를 바꿀까요?' : '백업 위치를 기본으로 되돌릴까요?'}</h2>
+          <div className="body">
+            {pending && <p style={{ wordBreak: 'break-all' }}>{pending}</p>}
+            <p>지금 있는 백업을 새 위치로 옮길까요? 백업이 많으면 오래 걸려요. 진행 상황은 위쪽 작업 목록에서 볼 수 있어요.</p>
+            <p className="hint">"그냥 바꾸기"를 고르면 옛 백업은 옛 위치에 두고 앞으로 만드는 백업만 새 위치에 저장해요. (옛 백업은 목록에서 안 보여요)</p>
+          </div>
+          <div className="actions">
+            <button className="btn" onClick={() => setPending(null)}>
+              취소
+            </button>
+            <button className="btn" onClick={() => applyLocation(pending, false)}>
+              그냥 바꾸기
+            </button>
+            <button className="btn primary" onClick={() => applyLocation(pending, true)} autoFocus>
+              기존 백업 옮기기
+            </button>
+          </div>
+        </Modal>
+      )}
       {restoring && (
         <Confirm
           title="이 백업으로 되돌릴까요?"

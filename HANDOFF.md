@@ -74,6 +74,15 @@
 튕김 창의 해결 버튼·안내·관련 모드 이름(Fabric API 같은 기본 모드만 예외), 사용량 그래프, 서버 종류 설명 문구.
 CurseForge 앱 Instances 폴더에서 막힌 모드를 자동으로 복사해 오지 말 것.
 
+## 다음 출시(v1.3.8) 메모 — 사용자가 "출시"라고 하면 이대로 낼 것 (2026-12-10 기록)
+- 이미 main에 들어 있고 v1.3.7 뒤로 아직 안 낸 앱 변경: 472191b (설정 → 접속에 서버 포트 칸 되살리기, 주소 서버 SRV 자리 확인)
+- 콘솔 색 보존(만듦, 아직 커밋 안 함, 코로나 게일 제보): src/renderer/src/ansi.ts가 ANSI·§ 색 코드를 색 조각으로 바꿔 콘솔(ServerPanel ConsoleRow)에 보여 줌. 서버를 켤 때 -Dterminal.ansi=true를 붙여 Paper 등이 색을 보내게 함(runner.ts). 오류 감지·튕김 분석·버그 제보·디스코드로 가는 줄은 색 코드를 뺀 글자로 처리. 공유받은 친구의 옛 버전 앱은 색 코드가 글자로 보일 수 있음. 테스트 추가
+- 백업 저장 위치 바꾸기(만듦, 아직 커밋 안 함, 디스코드 규민님께 다음 업데이트에 넣겠다고 약속한 것): 백업 탭 → 저장 위치. backup.ts backupBase·changeBackupFolder(기존 백업을 새 위치로 옮김, 같은 이름 폴더가 있으면 멈춤, 옮기는 동안 백업·되돌리기 막음), AppSettings.backupFolder, IPC pickBackupFolder·changeBackupFolder. 테스트·영어·중국어 번역 추가
+- 앱과 상관없이 이미 푸시·배포된 것(출시 불필요): 통계 앱 탭 개편·유입 경로 합치기, 폰용 cubepanel.kr/stats (환경 변수 STATS_PASSWORD·ADMIN_KEY·GOATCOUNTER_TOKEN은 사용자가 Cloudflare Pages에 넣음)
+- 사용자 결정 대기(아직 안 만듦, 만들라고 하기 전에는 넣지 말 것):
+  - 자바+배드락 같이 접속(구현됨, 미출시·미커밋): 서버 설정 > 접속 탭 스위치(Paper·Purpur 1.x~26.3만, 26.4는 Geyser 안 켜짐). src/main/crossplay.ts가 Geyser·Floodgate(download.geysermc.org)·ViaVersion(Modrinth)을 plugins에 받고 Geyser config(NetherNet, 포트 19132 TCP+UDP 둘 다 UPnP로 엶; raknet 전용은 Geyser에서 제거됨)를 만들어 줌. 끌 때 jar 삭제. invite.ts udpPortsOf가 UPnP로 UDP 포트도 엶. 실험: Paper 26.4는 Geyser·Floodgate가 안 켜짐(26.4 이상 막음; 26.3은 시험으로 켜짐 확인), 1.21.8은 ViaVersion 넣으면 정상. 실제 배드락 기기 접속은 아직 못 확인(폰으로 시험 필요). playit UDP 안 돼서 터널로는 배드락 불가.
+- 출시 때 할 일: 패치노트(형식은 메모리), HANDOFF.md·개인 인수인계 문서 갱신, 새 파일 Drive 업로드
+
 ## 남은 일
 0. 1.0.9를 GitHub에 안 올렸으면 지금 커밋까지 넣어 다시 빌드할지 사용자에게 물을 것. 상자·드래곤 머리 방향은 사용자가 앱을 껐다 켠 뒤 확인 대기 중
 1. 후보: 단축키, 디스코드 알림, 방패·배너 무늬, 플레이어 머리 실제 스킨, 알림함 30분마다·사용 통계 하루 한 번(한도 아끼기)
