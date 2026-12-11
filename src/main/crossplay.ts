@@ -3,22 +3,28 @@
 import fs from 'fs'
 import path from 'path'
 import type { CrossplayInfo, Progress } from '../shared-types'
-import { downloadFile, fetchJson } from './download'
-import { readServerInfo } from './servers'
+import { downloadFile, fetchJson, renameWhenFree } from './download'
+import { listServers, readServerInfo } from './servers'
 import { readYamlValue } from './yamlvalue'
 
 export const GEYSER_PORT = 19132
-const FILES = { geyser: 'Geyser-Spigot.jar', floodgate: 'floodgate-spigot.jar', via: 'ViaVersion.jar' }
+const FILES = {
+  geyser: 'Geyser-Spigot.jar',
+  floodgate: 'floodgate-spigot.jar',
+  via: 'ViaVersion.jar'
+}
 const GEYSER_URL = 'https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/spigot'
 const FLOODGATE_URL = 'https://download.geysermc.org/v2/projects/floodgate/versions/latest/builds/latest/downloads/spigot'
 
 const pluginsDir = (folderPath: string): string => path.join(folderPath, 'plugins')
 const configFile = (folderPath: string): string => path.join(pluginsDir(folderPath), 'Geyser-Spigot', 'config.yml')
 
-// Geyser·Floodgate가 아직 맞지 않는 새 버전에서는 쓸 수 없다 (시험 결과: 1.x와 26.3까지 되고 26.4는 안 켜짐)
+// Geyser·Floodgate가 아직 맞지 않는 새 버전에서는 쓸 수 없다 (시험 결과: 1.14~26.3은 되고 1.12.2·26.4는 안 켜짐)
 export function crossplayVersionOk(v: string): boolean {
   const m = /^26\.(\d+)/.exec(v)
-  return m ? Number(m[1]) <= 3 : /^1\./.test(v)
+  if (m) return Number(m[1]) <= 3
+  const o = /^1\.(\d+)/.exec(v)
+  return !!o && Number(o[1]) >= 14 // Geyser는 1.13.2 이상 서버만 켜진다 (1.12.2는 시험해서 안 켜짐)
 }
 
 export function crossplaySupported(folderPath: string): boolean {
@@ -39,12 +45,27 @@ export function crossplayPort(folderPath: string): number {
   return GEYSER_PORT
 }
 
+// 다른 서버가 이미 쓰는 배드락 포트(Geyser 설정)와 겹치면 다음 번호를 쓴다
+function freeGeyserPort(folderPath: string): number {
+  const used = new Set<number>()
+  for (const s of listServers(true)) if (s.folderPath !== folderPath && crossplayOn(s.folderPath)) used.add(crossplayPort(s.folderPath))
+  let p = GEYSER_PORT
+  while (used.has(p)) p++
+  return p
+}
+
 export function crossplayInfo(folderPath: string): CrossplayInfo {
-  return { supported: crossplaySupported(folderPath), on: crossplayOn(folderPath), port: crossplayPort(folderPath) }
+  return {
+    supported: crossplaySupported(folderPath),
+    on: crossplayOn(folderPath),
+    port: crossplayPort(folderPath)
+  }
 }
 
 async function viaVersionUrl(): Promise<string> {
-  const list = await fetchJson<{ files: { url: string; primary?: boolean }[] }[]>('https://api.modrinth.com/v2/project/viaversion/version?loaders=%5B%22paper%22%5D')
+  const list = await fetchJson<{ files: { url: string; primary?: boolean }[] }[]>(
+    'https://api.modrinth.com/v2/project/viaversion/version?loaders=%5B%22paper%22%5D'
+  )
   const file = list[0]?.files.find((f) => f.primary) ?? list[0]?.files[0]
   if (!file) throw new Error('ViaVersion을 찾지 못했어요.')
   return file.url
@@ -53,30 +74,79 @@ async function viaVersionUrl(): Promise<string> {
 export async function setCrossplay(folderPath: string, on: boolean, report: (p: Progress) => void): Promise<void> {
   const dir = pluginsDir(folderPath)
   if (!on) {
-    for (const f of Object.values(FILES)) fs.rmSync(path.join(dir, f), { force: true })
+    for (const f of [...Object.values(FILES), BUILD_FILE]) fs.rmSync(path.join(dir, f), { force: true })
     return
   }
-  if (!crossplaySupported(folderPath)) throw new Error('이 서버 버전에서는 아직 쓸 수 없어요. (Paper·Purpur 1.x~26.3 버전만 돼요)')
+  if (!crossplaySupported(folderPath)) throw new Error('이 서버 버전에서는 아직 쓸 수 없어요. (Paper·Purpur 1.14~26.3 버전만 돼요)')
   fs.mkdirSync(dir, { recursive: true })
   const items: [string, () => Promise<string>, string][] = [
     ['Geyser', async () => GEYSER_URL, FILES.geyser],
     ['Floodgate', async () => FLOODGATE_URL, FILES.floodgate],
     ['ViaVersion', viaVersionUrl, FILES.via]
   ]
-  for (const [i, [name, url, file]] of items.entries()) {
-    const dest = path.join(dir, file)
-    if (fs.existsSync(dest)) continue
-    report({ message: `${name} 받는 중`, done: i, total: items.length, unit: 'files' })
-    await downloadFile({
-      url: await url(),
-      dest,
-      onBytes: (done, total) => report({ message: `${name} 받는 중`, done, total, unit: 'bytes' })
-    })
+  try {
+    for (const [i, [name, url, file]] of items.entries()) {
+      const dest = path.join(dir, file)
+      if (fs.existsSync(dest)) continue
+      report({
+        message: `${name} 받는 중`,
+        done: i,
+        total: items.length,
+        unit: 'files'
+      })
+      await downloadFile({
+        url: await url(),
+        dest,
+        onBytes: (done, total) => report({ message: `${name} 받는 중`, done, total, unit: 'bytes' })
+      })
+    }
+    // 방금 받은 빌드 번호를 적어 둔다 (서버를 처음 켤 때 또 받지 않게)
+    const latest = await fetchJson<{ build: number }>('https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest').catch(() => null)
+    if (latest?.build) fs.writeFileSync(path.join(dir, BUILD_FILE), String(latest.build))
+  } catch (e) {
+    for (const f of Object.values(FILES)) fs.rmSync(path.join(dir, f), { force: true })
+    throw e
   }
   // 배드락 접속은 NetherNet 방식(같은 번호의 TCP+UDP)이다. 이미 설정이 있으면 건드리지 않는다
   const cfg = configFile(folderPath)
   if (!fs.existsSync(cfg)) {
     fs.mkdirSync(path.dirname(cfg), { recursive: true })
-    fs.writeFileSync(cfg, `bedrock:\n  port: ${GEYSER_PORT}\njava:\n  auth-type: floodgate\n`)
+    fs.writeFileSync(cfg, `bedrock:\n  port: ${freeGeyserPort(folderPath)}\njava:\n  auth-type: floodgate\n`)
+  }
+}
+
+// 배드락은 늘 최신 버전이라 Geyser도 따라가야 한다. 서버를 켤 때 새 빌드가 있으면 바꿔 둔다 (못 받으면 있는 것으로 켠다)
+const BUILD_FILE = '.cubepanel-geyser-build'
+export async function updateCrossplay(folderPath: string): Promise<void> {
+  try {
+    if (!crossplayOn(folderPath)) return
+    const dir = pluginsDir(folderPath)
+    const marker = path.join(dir, BUILD_FILE)
+    const latest = await Promise.race([
+      fetchJson<{ build: number }>('https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest'),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000))
+    ])
+    if (!latest?.build) return
+    const had = fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim() : ''
+    if (had === String(latest.build)) return
+    const items: [string, string][] = [
+      [GEYSER_URL, FILES.geyser],
+      [FLOODGATE_URL, FILES.floodgate],
+      [await viaVersionUrl(), FILES.via]
+    ]
+    for (const [url, file] of items) {
+      const dest = path.join(dir, file)
+      const tmp = dest + '.new'
+      fs.rmSync(tmp, { force: true })
+      try {
+        await downloadFile({ url, dest: tmp })
+        await renameWhenFree(tmp, dest)
+      } finally {
+        fs.rmSync(tmp, { force: true })
+      }
+    }
+    fs.writeFileSync(marker, String(latest.build))
+  } catch {
+    // 받지 못해도 지금 있는 것으로 켠다
   }
 }

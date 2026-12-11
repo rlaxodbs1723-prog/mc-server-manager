@@ -99,11 +99,15 @@ export default function SetupWizard({ software, crossplay, existingNames, onClos
         .catch((e) => setLoadError(cleanError(e)))
       return
     }
-    Promise.all([window.api.getVersions(includeSnapshots), software === 'arclight' ? window.api.arclightMcVersions() : null])
-      .then(([all, arclight]) => {
+    Promise.all([window.api.getVersions(includeSnapshots), software === 'arclight' ? window.api.arclightMcVersions() : null, software === 'vanilla' ? null : window.api.loaderMcVersions(software)])
+      .then(([all, arclight, supported]) => {
         // Arclight는 만든 버전만 고를 수 있다 (목록에 없는 새 버전이면 그대로 넣는다)
         const list = arclight ? arclight.map(({ id }) => all.find((v) => v.id === id) ?? { id, type: 'release' as const, url: '', releaseTime: '' }) : all
-        const shown = crossplay ? list.filter((v) => /^1\./.test(v.id) || /^26\.[0-3](\D|$)/.test(v.id)) : list
+        // 이 구동기가 지원하지 않는 버전은 아예 보여 주지 않는다
+        const ok = supported ? new Set(supported) : null
+        const filtered = ok ? list.filter((v) => ok.has(v.id)) : list
+        const listed = filtered.length ? filtered : list // 걸러서 하나도 안 남으면(목록이 이상할 때) 거르지 않는다
+        const shown = crossplay ? listed.filter((v) => /^1\.(1[4-9]|[2-9]\d)/.test(v.id) || /^26\.[0-3](\D|$)/.test(v.id)) : listed
         setVersions(shown)
         setArclightPreview(new Set((arclight ?? []).filter((a) => !a.stable).map((a) => a.id)))
         // Arclight는 정식 빌드가 있는 가장 최신 버전을 먼저 고른다 (최신 마인크래프트는 시험판만 있을 때가 많다)
@@ -265,7 +269,7 @@ export default function SetupWizard({ software, crossplay, existingNames, onClos
               {bedrock && (
                 <div>
                   <div className="label">버전</div>
-                  <input className="input" readOnly value={version ? `${version} (최신)` : '불러오는 중…'} />
+                  <input className="input" style={{ userSelect: 'none', pointerEvents: 'none' }} tabIndex={-1} readOnly value={version ? `${version} (최신)` : '불러오는 중…'} />
                 </div>
               )}
               {!bedrock && (

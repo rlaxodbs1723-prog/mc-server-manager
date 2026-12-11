@@ -104,6 +104,34 @@ export async function arclightMcVersions(): Promise<{ id: string; stable: boolea
   return [...new Set(builds.map((b) => b.mcVersion))].sort(compareDesc).map((id) => ({ id, stable: builds.some((b) => b.mcVersion === id && b.stable) }))
 }
 
+// 이 구동기가 지원하는 마인크래프트 버전 전체. 알 수 없으면(요청 실패 등) null이라 걸러내지 않는다
+export async function loaderMcVersions(loader: Loader): Promise<string[] | null> {
+  try {
+    let out: string[] = []
+    if (loader === 'paper') {
+      const d = await json<{ versions: Record<string, string[]> }>(PAPER_API)
+      out = Object.values(d?.versions ?? {}).flat()
+    } else if (loader === 'purpur') {
+      out = (await json<{ versions: string[] }>(PURPUR_API))?.versions ?? []
+    } else if (loader === 'fabric' || loader === 'quilt') {
+      out = ((await json<{ version: string }[]>(`${loader === 'fabric' ? FABRIC_META : QUILT_META}/game`)) ?? []).map((g) => g.version)
+    } else if (loader === 'forge') {
+      out = (await mavenVersions(FORGE_MAVEN)).map((v) => v.split('-')[0])
+    } else if (loader === 'neoforge') {
+      const data = await json<{ versions: string[] }>(NEOFORGE_VERSIONS_API)
+      out = (data?.versions ?? []).map((v) => {
+        const [a, b = '0'] = v.split('.')
+        return Number(a) >= 26 ? `${a}.${b}` : b === '0' ? `1.${a}` : `1.${a}.${b}`
+      })
+    } else if (loader === 'arclight') {
+      out = (await arclightMcVersions()).map((v) => v.id)
+    }
+    return out.length ? [...new Set(out)] : null
+  } catch {
+    return null
+  }
+}
+
 // 해당 마인크래프트 버전에서 쓸 수 있는 로더 버전 (안정 버전 먼저, 각각 최신순). 지원하지 않으면 빈 배열.
 export async function getLoaderVersions(loader: Loader, mcVersion: string): Promise<LoaderVersion[]> {
   let list: LoaderVersion[] = []

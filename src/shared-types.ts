@@ -543,6 +543,7 @@ export interface InstalledMod {
   offReason: 'client' | 'clientMixin' | 'startFail' | null // 앱이 서버에 안 맞아서 꺼 둔 이유 (클라이언트 전용 / 서버에서 튕기는 버전)
   requiredBy: string[] // 이것을 필요로 해서 같이 설치된 경우, 필요로 하는 것들의 이름
   tracked: boolean // 앱으로 설치해서 버전을 바꿀 수 있는지
+  projectId?: string // 앱으로 설치했으면 그 프로젝트 번호 (검색 결과의 "설치됨"과 맞출 때 쓴다)
 }
 
 export interface ModVersionItem {
@@ -582,6 +583,7 @@ export interface Progress {
 
 export interface Api {
   getVersions: (includeSnapshots: boolean) => Promise<McVersion[]>
+  loaderMcVersions: (software: Software) => Promise<string[] | null> // 이 구동기가 지원하는 마인크래프트 버전 (모르면 null)
   arclightMcVersions: () => Promise<{ id: string; stable: boolean }[]> // Arclight(하이브리드)가 지원하는 마인크래프트 버전. stable: 정식 빌드가 있다
   // 바닐라가 아닌 종류의 로더/빌드 버전 목록. 지원하지 않는 마인크래프트 버전이면 빈 배열
   getLoaderVersions: (software: Software, mcVersion: string) => Promise<LoaderVersion[]>

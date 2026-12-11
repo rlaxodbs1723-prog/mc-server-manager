@@ -1676,7 +1676,6 @@
  "서버 종류": "Server type",
  "종류 선택": "Choose type",
  "버전 선택": "Choose version",
- "선택 안 함": "None",
  "월드 있음": "Has a world",
  "월드 없음": "No world",
  "원본 폴더는 그대로 두고 복사함": "The original folder is left as is and copied",
@@ -2376,8 +2375,13 @@
  "배드락 접속 끄기": "Turn off Bedrock access",
  "배드락 접속을 켰어요. 서버를 켜면 폰·콘솔 친구도 들어올 수 있어요": "Bedrock access is on. Friends on phones and consoles can join once the server starts.",
  "배드락 접속을 껐어요": "Bedrock access is off.",
- "폰·콘솔 친구는 같은 주소에 배드락 포트 {0}(UDP)로 들어와요. 공유기에서 이 포트도 열어야 해요. 친구는 계정 이름 앞에 점(.)이 붙어요.": "Phone and console friends join the same address using Bedrock port {0} (UDP). This port must be open on your router too. Their names start with a dot (.).",
  "폰·콘솔(배드락) 친구도 같은 서버에 들어올 수 있어요. 켜면 필요한 파일을 자동으로 받아요.": "Friends on phones and consoles (Bedrock) can join the same server. Turning this on downloads the needed files automatically.",
  "배드락(폰·콘솔)도 접속 허용": "Allow Bedrock (phone/console) players",
- "이 서버 버전에서는 아직 쓸 수 없어요. (Paper·Purpur 1.x~26.3 버전만 돼요)": "Not available for this server version yet. (Only Paper/Purpur 1.x to 26.3)"
+ "폰·콘솔 친구는 같은 주소에 배드락 포트 {0}(TCP·UDP)로 들어와요. 공유기에서 이 포트도 열어야 해요. 친구는 계정 이름 앞에 점(.)이 붙어요.": "Phone and console friends join the same address using Bedrock port {0} (TCP and UDP). This port must be open on your router too. Their names start with a dot (.).",
+ "이 서버 버전에서는 아직 쓸 수 없어요. (Paper·Purpur 1.14~26.3 버전만 돼요)": "Not available for this server version yet. (Only Paper/Purpur 1.14 to 26.3)",
+ "어떤 서버로 만들까요?": "Which server type?",
+ "배드락 에디션과 자바 에디션이 같이 들어올 수 있는 서버예요.": "A server that Bedrock Edition and Java Edition players can join together.",
+ "지금 파일 그대로 쓰기": "Keep the current file",
+ "서버 종류와 마인크래프트 버전은 기존 서버와 똑같이 맞춰 주세요. 다르면 월드나 플러그인·모드가 안 열리거나 서버가 켜지지 않을 수 있어요.": "Set the server type and Minecraft version exactly the same as the original server. Otherwise the world or plugins/mods may not load, or the server may fail to start.",
+ "터널(playit)을 쓰면 배드락 에디션에서 못 들어와요. 공유기에서 19132 포트포워딩(TCP·UDP)을 해야 해요.": "If you use the tunnel (playit), Bedrock Edition players cannot join. You must forward port 19132 (TCP and UDP) on your router."
 }

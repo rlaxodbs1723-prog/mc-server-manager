@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { Api, Progress } from '../shared-types'
+import type { Api, Progress, Software } from '../shared-types'
 
 // 메인이 보내는 이벤트를 구독하고, 해제 함수를 돌려준다
 function subscribe<T>(channel: string, fn: (data: T) => void): () => void {
@@ -11,6 +11,7 @@ function subscribe<T>(channel: string, fn: (data: T) => void): () => void {
 const api: Api = {
   getVersions: (includeSnapshots) => ipcRenderer.invoke('getVersions', includeSnapshots),
   arclightMcVersions: () => ipcRenderer.invoke('arclightMcVersions'),
+  loaderMcVersions: (software: Software) => ipcRenderer.invoke('loaderMcVersions', software),
   getLoaderVersions: (software, mcVersion) => ipcRenderer.invoke('getLoaderVersions', software, mcVersion),
   createServer: (options, taskId) => ipcRenderer.invoke('createServer', options, taskId),
   onCreateProgress: (fn) => subscribe<{ taskId: string; progress: Progress }>('createProgress', (d) => fn(d.taskId, d.progress)),

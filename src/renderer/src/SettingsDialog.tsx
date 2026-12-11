@@ -596,7 +596,7 @@ function CrossplayRow({ folderPath, serverOn }: { folderPath: string; serverOn: 
   useEffect(() => {
     window.api.getCrossplay(folderPath).then(setInfo)
   }, [folderPath])
-  if (!info) return null
+  if (!info || (!info.supported && !info.on)) return null // 쓸 수 없는 버전이면 이 줄을 보여 주지 않는다
   const change = async (on: boolean) => {
     setBusy(true)
     try {
@@ -618,19 +618,17 @@ function CrossplayRow({ folderPath, serverOn }: { folderPath: string; serverOn: 
       setBusy(false)
     }
   }
-  const desc = !info.supported
-    ? '이 서버 버전에서는 아직 쓸 수 없어요. (Paper·Purpur 1.x~26.3 버전만 돼요)'
-    : info.on
-      ? `폰·콘솔 친구는 같은 주소에 배드락 포트 ${info.port}(UDP)로 들어와요. 공유기에서 이 포트도 열어야 해요. 친구는 계정 이름 앞에 점(.)이 붙어요.`
-      : '폰·콘솔(배드락) 친구도 같은 서버에 들어올 수 있어요. 켜면 필요한 파일을 자동으로 받아요.'
+  const desc = info.on
+    ? `폰·콘솔 친구는 같은 주소에 배드락 포트 ${info.port}(TCP·UDP)로 들어와요. 공유기에서 이 포트도 열어야 해요. 친구는 계정 이름 앞에 점(.)이 붙어요.`
+    : '폰·콘솔(배드락) 친구도 같은 서버에 들어올 수 있어요. 켜면 필요한 파일을 자동으로 받아요.'
   return (
     <div className="setting-row">
       <div className="setting-text">
         <div className="setting-label">배드락(폰·콘솔)도 접속 허용</div>
-        <div className="setting-desc">{serverOn && info.supported ? '서버를 끄고 바꿔 주세요.' : desc}</div>
+        <div className="setting-desc">{serverOn ? '서버를 끄고 바꿔 주세요.' : desc}</div>
       </div>
       <label className="switch">
-        <input type="checkbox" checked={info.on} disabled={busy || serverOn || !info.supported} onChange={(e) => change(e.target.checked)} />
+        <input type="checkbox" checked={info.on} disabled={busy || serverOn} onChange={(e) => change(e.target.checked)} />
         <span />
       </label>
     </div>

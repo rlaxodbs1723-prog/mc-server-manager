@@ -28,7 +28,7 @@ import { track as trackUsage } from './usage'
 const used = <A extends any[], R>(feature: string, fn: (...a: A) => R) => (...a: A): R => (trackUsage(`feature-${feature}`), fn(...a))
 import { getClaimUrl, openClaimPage, prepareClaim, tunnelLinked, unlinkTunnel } from './tunnel'
 import { getInbox } from './inbox'
-import { arclightMcVersions, getLoaderVersions } from './loaders'
+import { arclightMcVersions, getLoaderVersions, loaderMcVersions } from './loaders'
 import * as mods from './mods'
 import { CancelledError, cancelTask, runCancellable, throwIfCancelled } from './cancel'
 import { notify } from './notify'
@@ -240,6 +240,7 @@ function checkServerFolder(folderPath: string): string {
 
 ipcMain.handle('getVersions', (_event, includeSnapshots: boolean) => getVersions(includeSnapshots))
 ipcMain.handle('arclightMcVersions', () => arclightMcVersions())
+ipcMain.handle('loaderMcVersions', (_event, software: Software) => loaderMcVersions(software as Exclude<Software, 'vanilla'>))
 
 ipcMain.handle('getLoaderVersions', (_event, software: Software, mcVersion: string) => {
   if (software === 'vanilla' || !SOFTWARE_INFO[software]) return []
@@ -598,7 +599,7 @@ ipcMain.handle('getAppInfo', () => ({
   version: app.getVersion(),
   packaged: app.isPackaged,
   curseForgeKey: curseForgeKeySource(),
-  tunnelLinked: tunnelLinked(),
+  tunnelLinked: tunnelLinked() || process.env.MCSM_FAKE_TUNNEL === '1', // 시험용: MCSM_FAKE_TUNNEL=1 로 켜면 터널을 쓰는 척한다 (경고 화면 확인용)
   dataFolder: app.getPath('userData'),
   backupFolderNow: backupBase()
 }))

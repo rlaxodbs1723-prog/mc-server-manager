@@ -121,7 +121,7 @@ export default function ImportServerDialog({
                     value={loader}
                     onChange={setLoader}
                     disabled={loaders === null && !loader}
-                    placeholder={loaders === null ? '불러오는 중…' : '선택 안 함'}
+                    placeholder={loaders === null ? '불러오는 중…' : '지금 파일 그대로 쓰기'}
                     searchPlaceholder="버전 검색"
                     options={loaderOptions}
                   />
@@ -143,6 +143,7 @@ export default function ImportServerDialog({
             <div className="reset-fields">
               <MemoryField onChange={setMemoryMb} />
             </div>
+            <p className="error-text" style={{ fontWeight: 700, fontSize: 14.5, lineHeight: 1.5 }}>서버 종류와 마인크래프트 버전은 기존 서버와 똑같이 맞춰 주세요. 다르면 월드나 플러그인·모드가 안 열리거나 서버가 켜지지 않을 수 있어요.</p>
           </div>
         </div>
         <div className="actions">

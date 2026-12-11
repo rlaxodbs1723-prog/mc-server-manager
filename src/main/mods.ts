@@ -597,7 +597,8 @@ export function list(folderPath: string): InstalledMod[] {
         clientRequired: t?.clientSide === 'required' && off[fileName] !== 'client', // 클라이언트 전용은 서버에 들어오는 데 필요 없다
         offReason: off[fileName] ?? null,
         requiredBy: (t?.requiredBy ?? []).map(titleOf),
-        tracked: !!t
+        tracked: !!t,
+        ...(t && { projectId: t.projectId })
       }]
     })
     .sort((a, b) => a.title.localeCompare(b.title))

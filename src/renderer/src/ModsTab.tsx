@@ -31,6 +31,8 @@ export default function ModsTab({ folderPath, kind, serverOn }: Props) {
   const [installedRaw, setInstalled] = useState<InstalledMod[]>([])
   const { hidden, schedule, cancelAll } = useDelayedRemove() // 지운 직후 되돌리기
   const installed = installedRaw.filter((m) => !hidden.has(m.fileName))
+  // 지우기를 눌러 되돌리기 시간(6초)인 것은 검색 결과에서도 바로 "설치됨"을 풀어 준다
+  const removingIds = new Set(installedRaw.filter((m) => hidden.has(m.fileName) && m.projectId).map((m) => m.projectId))
   const [installedLoaded, setInstalledLoaded] = useState(false) // 처음 읽기 전에 "없어요"가 번쩍이지 않게
   const [fresh, setFresh] = useState(true) // 첫 페이지를 새로 찾는 중 (이전 결과 대신 자리 표시를 보여 준다)
   const [working, setWorking] = useState('') // 설치/삭제 중인 항목 (projectId 또는 파일 이름)
@@ -349,7 +351,7 @@ export default function ModsTab({ folderPath, kind, serverOn }: Props) {
                 </div>
                 <p className="desc">{h.description}</p>
               </div>
-              {h.installed ? (
+              {h.installed && !removingIds.has(h.projectId) ? (
                 <button className="btn sm" disabled>
                   <Check size={15} />
                   설치됨

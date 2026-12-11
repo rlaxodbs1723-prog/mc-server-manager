@@ -1,13 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { SOFTWARE_INFO, type DetectedServer, type Software } from '../../shared-types'
 import DiscordLogo from './DiscordLogo'
 import ImportServerDialog from './ImportServerDialog'
 import ModpackDialog from './ModpackDialog'
 import SetupWizard from './SetupWizard'
-import { FolderInput, Package, Smartphone, Users } from 'lucide-react'
+import { FolderInput, Monitor, Package, Smartphone, Users } from 'lucide-react'
 import JoinShareDialog from './JoinShareDialog'
 import LoginGate from './LoginGate'
-import { SoftwareBadge, useToast } from './ui'
+import { Modal, SoftwareBadge, useToast } from './ui'
 import { cleanError, IS_MAC } from './util'
 
 // 만들기 화면에서 묶어 보여 줄 순서
@@ -25,7 +25,12 @@ interface Props {
 // 서버 종류를 고르면 설정 창(SetupWizard)이 떠서 나머지를 정한다
 export default function CreateServer({ existingNames }: Props) {
   const [picked, setPicked] = useState<Software | null>(null)
-  const [crossplay, setCrossplay] = useState(false) // Paper + 배드락 같이 접속
+  const [crossplay, setCrossplay] = useState(false) // Paper·Purpur + 배드락 같이 접속
+  const [choosing, setChoosing] = useState(false) // Java + Bedrock: Paper·Purpur 고르는 창
+  const [tunnel, setTunnel] = useState(false) // playit 터널을 연결해 둠 (배드락은 UDP라 터널로 못 열린다)
+  useEffect(() => {
+    if (choosing) window.api.getAppInfo().then((i) => setTunnel(i.tunnelLinked)).catch(() => undefined)
+  }, [choosing])
   const [modpack, setModpack] = useState(false)
   const [joining, setJoining] = useState(false)
   const toast = useToast()
@@ -79,9 +84,15 @@ export default function CreateServer({ existingNames }: Props) {
                 </button>
               ))}
               {g.items.includes('paper') && (
-                <button className="sw-tile" onClick={() => { setCrossplay(true); setPicked('paper') }}>
+                <button className="sw-tile" onClick={() => setChoosing(true)}>
                   <span className="sw-badge" style={{ width: 40, height: 40, borderRadius: 12, color: '#4ade80', background: '#4ade8024' }}>
-                    <Smartphone size={22} />
+                    <span style={{ position: 'relative', width: 32, height: 28, display: 'block' }}>
+                      <Smartphone size={14} style={{ position: 'absolute', left: -1, top: 1 }} />
+                      <svg width="32" height="28" viewBox="0 0 32 28" style={{ position: 'absolute', left: 0, top: 0 }} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+                        <line x1="18" y1="4" x2="14" y2="24" />
+                      </svg>
+                      <Monitor size={14} style={{ position: 'absolute', right: -1, bottom: 2 }} />
+                    </span>
                   </span>
                   <div>
                     <div className="t">Java + Bedrock</div>
@@ -130,6 +141,38 @@ export default function CreateServer({ existingNames }: Props) {
       {modpack && <ModpackDialog existingNames={existingNames} onClose={() => setModpack(false)} />}
       {importing && <ImportServerDialog folder={importing.folder} detected={importing.detected} existingNames={existingNames} onClose={() => setImporting(null)} />}
 
+      {choosing && (
+        <Modal onClose={() => setChoosing(false)}>
+          <h2>어떤 서버로 만들까요?</h2>
+          <div className="body">
+            <p className="hint">배드락 에디션과 자바 에디션이 같이 들어올 수 있는 서버예요.</p>
+            {tunnel && (
+              <p className="error-text" style={{ fontWeight: 700, fontSize: 14.5, lineHeight: 1.5, marginTop: 10 }}>
+                터널(playit)을 쓰면 배드락 에디션에서 못 들어와요. 공유기에서 19132 포트포워딩(TCP·UDP)을 해야 해요.
+              </p>
+            )}
+            <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+              {(['paper', 'purpur'] as const).map((s) => (
+                <button
+                  key={s}
+                  className="sw-tile"
+                  style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap' }}
+                  onClick={() => {
+                    setChoosing(false)
+                    setCrossplay(true)
+                    setPicked(s)
+                  }}
+                >
+                  <SoftwareBadge software={s} size={40} />
+                  <div>
+                    <div className="t">{SOFTWARE_INFO[s].label}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </Modal>
+      )}
       {picked && (
         <SetupWizard
           key={`${picked}${crossplay}`}

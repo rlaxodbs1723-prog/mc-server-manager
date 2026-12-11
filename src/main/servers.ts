@@ -1,4 +1,4 @@
-import { setCrossplay } from './crossplay'
+import { setCrossplay, updateCrossplay } from './crossplay'
 import { app, shell } from 'electron'
 import fs from 'fs'
 import os from 'os'
@@ -339,7 +339,7 @@ export async function createServer(
       // 그림을 못 읽어도 서버는 만든다 (나중에 설정에서 바꿀 수 있다)
     }
   }
-  if (options.crossplay && software === 'paper') {
+  if (options.crossplay && (software === 'paper' || software === 'purpur')) {
     // 못 받아도 서버는 만든다 (나중에 서버 설정 > 접속에서 켤 수 있다)
     await setCrossplay(folderPath, true, report).catch(() => undefined)
   }
@@ -531,6 +531,7 @@ export async function startServerAt(folderPath: string, report: (p: Progress) =>
   const userArgs = parseJavaArgs(info.javaArgs ?? '')
   // 자바 최적화(Aikar's flags)는 G1 전용이라, 사용자가 다른 GC를 고르면 같이 넣지 않는다 (둘 다 넣으면 자바가 켜지지 않는다)
   const aikar = info.optimizeFlags && !picksGc(userArgs)
+  await updateCrossplay(folderPath) // 같이 접속(Geyser)을 켜 둔 서버는 새 빌드가 있으면 바꾼다
   await prepareVoiceTunnel(folderPath) // 보이스챗 모드가 있고 터널을 쓰면, 음성용 터널을 먼저 만든다 (설정은 켤 때 읽힌다)
   const memArgs = info.optimizeFlags ? [`-Xms${mem}M`, `-Xmx${mem}M`, ...(aikar ? aikarFlags(mem) : [])] : [`-Xmx${mem}M`, `-Xms${Math.min(1024, mem)}M`]
   await startServer(folderPath, {
