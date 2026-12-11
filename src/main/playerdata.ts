@@ -224,8 +224,9 @@ async function ask(folderPath: string, name: string, fields: string[], wait = 40
   })
 }
 
+// 배드락(Floodgate) 친구는 이름 앞에 "."(또는 "*")가 붙는다. 명령어에서도 그대로 쓸 수 있다
 async function liveData(folderPath: string, name: string): Promise<Obj | null> {
-  if (getState(folderPath) !== 'running' || !/^\w{1,16}$/.test(name) || !getPlayers(folderPath).includes(name)) return null
+  if (getState(folderPath) !== 'running' || !/^[.*]?\w{1,16}$/.test(name) || !getPlayers(folderPath).includes(name)) return null
   const got = await ask(folderPath, name, ALWAYS)
   if (got.length !== ALWAYS.length) return null // 순서를 맞출 수 없으면 저장 파일을 쓴다
   const out: Obj = Object.fromEntries(ALWAYS.map((f, i) => [f, got[i]]))

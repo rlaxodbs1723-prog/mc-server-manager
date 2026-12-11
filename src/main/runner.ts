@@ -175,6 +175,9 @@ export async function syncPlayers(folderPath: string): Promise<void> {
 }
 export const getXuid = (folderPath: string, name: string): string | undefined => running.get(folderPath)?.xuids.get(name)
 
+// 서버를 지우거나 같은 폴더에 새로 만들 때: 예전 서버의 마지막 로그가 새 서버 콘솔에 보이지 않게 한다
+export const forgetLastLog = (folderPath: string): void => void lastLog.delete(folderPath)
+
 // 켜져 있으면 이번 실행의 로그, 꺼져 있으면 마지막 실행 로그(앱을 켠 뒤에 켰던 서버) 또는 logs/latest.log 뒷부분
 export function getLog(folderPath: string): string[] {
   const r = running.get(folderPath)

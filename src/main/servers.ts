@@ -37,7 +37,7 @@ import { applyOffSuggestions, offSuggestions, suggestFromCrash } from './mods'
 import { attachNeededBy } from './preflight'
 import { discordAutoFix } from './discord'
 import { readYamlValue, writeYamlValue } from './yamlvalue'
-import { appLog, emitEvent, getPlayers, getStartedAt, getState, serverPort, isEulaAccepted, onCrash, onJoinError, onServerEvent, onWorldError, startServer } from './runner'
+import { appLog, emitEvent, forgetLastLog, getPlayers, getStartedAt, getState, serverPort, isEulaAccepted, onCrash, onJoinError, onServerEvent, onWorldError, startServer } from './runner'
 
 const INFO_FILE = 'server-manager.json' // 서버 폴더마다 앱이 쓰는 정보 파일
 const CREATING_FILE = '.creating' // 만드는 중 표시. 다 만들면 지운다 (앱이 도중에 꺼지면 남는다)
@@ -95,7 +95,10 @@ function freeFolder(name: string): string {
   const base = safeFolderName(name)
   for (let n = 1; ; n++) {
     const folder = path.join(serversRoot(), n === 1 ? base : `${base} (${n})`)
-    if (!fs.existsSync(folder)) return folder
+    if (!fs.existsSync(folder)) {
+      forgetLastLog(folder) // 같은 이름으로 만들었다 지운 서버의 마지막 콘솔 로그가 새 서버에 보이지 않게
+      return folder
+    }
   }
 }
 
@@ -919,6 +922,7 @@ onCrash(async (folderPath, { log, startedAt, wasRunning }) => {
 export async function deleteServer(folderPath: string): Promise<void> {
   if (getState(folderPath) !== 'stopped') throw new Error('서버를 끈 다음에 삭제할 수 있어요.')
   await shell.trashItem(folderPath)
+  forgetLastLog(folderPath)
   const backups = backupRoot(folderPath)
   if (fs.existsSync(backups)) await shell.trashItem(backups).catch(() => undefined)
 }

@@ -2344,6 +2344,8 @@
  "백업을 만드는 중이에요. 끝난 다음에 바꿔 주세요.": "A backup is in progress. Please try again when it finishes.",
  "지금 백업 폴더의 안쪽이나 바깥쪽 폴더는 고를 수 없어요. 다른 폴더를 골라 주세요.": "You can't pick a folder inside or around the current backup folder. Please choose a different folder.",
  "이 폴더에는 파일을 만들 수 없어요. 다른 폴더를 골라 주세요.": "Can't create files in this folder. Please choose a different folder.",
+ "백업 폴더가 있는 드라이브를 찾을 수 없어요. 외장 드라이브를 다시 연결하거나 위치를 바꿔 주세요. 그동안은 백업이 저장되지 않아요.": "The drive with the backup folder cannot be found. Reconnect the external drive or change the location. Until then, backups will not be saved.",
+ "Java + Bedrock가 켜져 있어서, 그게 되는 버전(1.14~26.3)만 보여요.": "Java + Bedrock is on, so only the versions that support it (1.14–26.3) are shown.",
  "새 위치에 \"{0}\" 폴더가 이미 있어요. 빈 폴더를 골라 주세요.": "A folder named \"{0}\" already exists in the new location. Please choose an empty folder.",
  "백업 폴더를 옮기는 중이에요. 잠시 뒤에 다시 해 주세요.": "The backup folder is being moved. Please try again in a moment.",
  "백업을 저장할 폴더를 골라 주세요": "Choose a folder to store backups",

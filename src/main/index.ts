@@ -4,7 +4,7 @@ import './remoteipc' // 다음: 다른 처리 함수가 등록되기 전에 공�
 import { getUpdateState, initUpdater, installUpdateNow, updateAtLaunch } from './updater'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron'
 import fs from 'fs'
-import { join, resolve, sep } from 'path'
+import { join, parse as parsePath, resolve, sep } from 'path'
 import { DISCORD_KINDS, EULA_URL, friendlyError, SOFTWARE_INFO, type BedrockAction, type BedrockKind, type CreateServerOptions, type BackupSettings, type ManageAction, type ModPart, type SharePerm, type ModpackBrowseOptions, type SearchSite, type MapSort, type Progress, type SaveSettings, type ServerEvent, type Software } from '../shared-types'
 import { CreateEta } from './eta'
 import { listGameRules, setGameRule } from './gamerules'
@@ -601,7 +601,9 @@ ipcMain.handle('getAppInfo', () => ({
   curseForgeKey: curseForgeKeySource(),
   tunnelLinked: tunnelLinked() || process.env.MCSM_FAKE_TUNNEL === '1', // 시험용: MCSM_FAKE_TUNNEL=1 로 켜면 터널을 쓰는 척한다 (경고 화면 확인용)
   dataFolder: app.getPath('userData'),
-  backupFolderNow: backupBase()
+  backupFolderNow: backupBase(),
+  // 백업 폴더가 있는 드라이브(C: 같은 글자 드라이브)가 없다 (외장 드라이브를 뺐다). 이때는 백업이 저장되지 않는다. 네트워크 경로는 확인이 오래 걸릴 수 있어 보지 않는다
+  backupFolderMissing: /^[A-Za-z]:[\\/]/.test(backupBase()) && !fs.existsSync(parsePath(backupBase()).root)
 }))
 ipcMain.handle('pickBackupFolder', async (event) => {
   const win = BrowserWindow.fromWebContents(event.sender)

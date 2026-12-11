@@ -157,6 +157,11 @@ export default function ServerPanel({ server, onChanged, onDeleted, request, onR
   const [error, setError] = useState('')
   const [tab, setTab] = useStored<'console' | 'manage' | 'chat' | 'mods' | 'plugins' | 'datapacks' | 'addons' | 'resources' | 'scripts' | 'maps' | 'backup' | 'files'>(`tab:${folderPath}`, 'console') // 서버마다 마지막 탭을 기억한다
   const [bedrockUpdate, setBedrockUpdate] = useState<BedrockUpdateInfo | null>(null)
+  const [crossplayOn, setCrossplayOn] = useState(false) // Java + Bedrock(Geyser)가 켜져 있다: 같은 PC의 스토어 배드락도 접속할 수 있어야 한다
+  useEffect(() => {
+    if (software === 'bedrock' || folderPath.startsWith('remote:')) return
+    window.api.getCrossplay(folderPath).then((c) => setCrossplayOn(c.on), () => undefined)
+  }, [folderPath, software, showSettings])
   const bedrock = software === 'bedrock' // 배드락은 관리·채팅·데이터팩·모드 탭 대신 애드온 탭을 쓴다
   // 친구가 공유해 준 서버: 서버는 방장 컴퓨터에서 돈다. 방장이 준 권한(항목별)만큼만 버튼이 켜진다
   const remote = server.remote
@@ -603,7 +608,7 @@ export default function ServerPanel({ server, onChanged, onDeleted, request, onR
       {!starting && state === 'starting' && <BootProgress log={log} />}
       {error && <p className="error-text">{error}</p>}
 
-      {bedrock && !remote && <BedrockLoopbackNotice />}
+      {(bedrock || crossplayOn) && !remote && <BedrockLoopbackNotice />}
 
       {!remote && <CrashRestartNotice folderPath={folderPath} name={server.name} />}
 

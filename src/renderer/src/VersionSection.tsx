@@ -12,6 +12,7 @@ export interface PickedVersion {
 }
 
 interface Props {
+  folderPath: string
   serverOn: boolean
   software: Software
   mcVersion: string
@@ -25,7 +26,7 @@ export const versionLabel = (software: Software, v?: string): string =>
   v ? (software === 'paper' || software === 'purpur' ? `#${v}` : software === 'arclight' ? arclightLabel(v) : v) : ''
 
 // 서버 설정 > 버전: 같은 서버 종류 안에서 마인크래프트 버전과 로더(빌드) 버전을 고른다
-export default function VersionSection({ serverOn, software, mcVersion, loaderVersion, picked, onPick }: Props) {
+export default function VersionSection({ folderPath, serverOn, software, mcVersion, loaderVersion, picked, onPick }: Props) {
   const info = SOFTWARE_INFO[software]
   const isBuild = software === 'paper' || software === 'purpur'
   const version = picked?.mcVersion ?? mcVersion
@@ -33,18 +34,31 @@ export default function VersionSection({ serverOn, software, mcVersion, loaderVe
   const [versions, setVersions] = useState<McVersion[]>([])
   const [loaders, setLoaders] = useState<LoaderVersion[] | null>(null)
   const [error, setError] = useState('')
+  const [crossplayOn, setCrossplayOn] = useState(false)
 
   useEffect(() => {
-    Promise.all([window.api.getVersions(true), software === 'arclight' ? window.api.arclightMcVersions() : null])
-      .then(([list, arclight]) =>
-        setVersions(
-          arclight
-            ? [...new Set([...arclight.map((a) => a.id), mcVersion])].map((id) => list.find((v) => v.id === id) ?? { id, type: 'release' as const, url: '', releaseTime: '' })
-            : list.filter((v) => v.type === 'release' || v.id === mcVersion)
-        )
-      )
+    Promise.all([
+      window.api.getVersions(true),
+      software === 'arclight' ? window.api.arclightMcVersions() : null,
+      software === 'vanilla' ? null : window.api.loaderMcVersions(software),
+      window.api.getCrossplay(folderPath).catch(() => null)
+    ])
+      .then(([list, arclight, supported, cross]) => {
+        const all = arclight
+          ? [...new Set([...arclight.map((a) => a.id), mcVersion])].map((id) => list.find((v) => v.id === id) ?? { id, type: 'release' as const, url: '', releaseTime: '' })
+          : list.filter((v) => v.type === 'release' || v.id === mcVersion)
+        // 이 구동기가 지원하지 않는 버전은 보여 주지 않는다 (지금 쓰는 버전은 늘 남긴다). 걸러서 하나도 안 남으면 거르지 않는다
+        const ok = supported ? new Set(supported) : null
+        const kept = ok ? all.filter((v) => v.id === mcVersion || ok.has(v.id)) : all
+        let shown = ok && kept.some((v) => v.id !== mcVersion) ? kept : all
+        // Java + Bedrock(Geyser)이 켜져 있으면 그게 되는 버전(1.14~26.3)만
+        const on = !!cross?.on
+        setCrossplayOn(on)
+        if (on) shown = shown.filter((v) => v.id === mcVersion || /^1\.(1[4-9]|[2-9]\d)/.test(v.id) || /^26\.[0-3](\D|$)/.test(v.id))
+        setVersions(shown)
+      })
       .catch((e) => setError(`버전 목록을 불러오지 못했어요. (${cleanError(e)})`))
-  }, [mcVersion])
+  }, [mcVersion, folderPath])
 
   const idx = (id: string) => versions.findIndex((v) => v.id === id)
   const isDowngrade = (v: string) => v !== mcVersion && idx(mcVersion) >= 0 && idx(v) > idx(mcVersion) // 목록은 최신순
@@ -129,6 +143,7 @@ export default function VersionSection({ serverOn, software, mcVersion, loaderVe
         </div>
       )}
 
+      {crossplayOn && <p className="hint">Java + Bedrock가 켜져 있어서, 그게 되는 버전(1.14~26.3)만 보여요.</p>}
       {error && <p className="error-text">{error}</p>}
       {unsupported && <p className="warn-text">{version}은(는) {info.label}에서 지원하지 않아요.</p>}
       {picked && isDowngrade(version) && <p className="warn-text">⚠ 낮은 버전으로 바꾸면 월드가 망가질 수 있어요. 바꾸기 전에 월드를 자동으로 백업해요.</p>}

@@ -21,9 +21,9 @@ export default function BackupTab({ folderPath, serverOn }: { folderPath: string
   const [restoring, setRestoring] = useState<BackupItem | null>(null)
   const [removing, setRemoving] = useState<BackupItem | null>(null)
   const [settings, setSettings] = useState<BackupSettings | null>(null)
-  const [where, setWhere] = useState<{ now: string; custom: boolean } | null>(null) // 백업이 저장되는 폴더 (모든 서버 공통)
+  const [where, setWhere] = useState<{ now: string; custom: boolean; missing: boolean } | null>(null) // 백업이 저장되는 폴더 (모든 서버 공통)
   const [moving, setMoving] = useState(false)
-  const loadWhere = () => window.api.getAppInfo().then((i) => setWhere({ now: i.backupFolderNow, custom: !!i.settings.backupFolder }), () => undefined)
+  const loadWhere = () => window.api.getAppInfo().then((i) => setWhere({ now: i.backupFolderNow, custom: !!i.settings.backupFolder, missing: i.backupFolderMissing }), () => undefined)
   useEffect(() => {
     if (!folderPath.startsWith('remote:')) loadWhere()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -164,6 +164,7 @@ export default function BackupTab({ folderPath, serverOn }: { folderPath: string
             </button>
           </div>
         </header>
+        {where?.missing && !folderPath.startsWith('remote:') && <p className="error-text">백업 폴더가 있는 드라이브를 찾을 수 없어요. 외장 드라이브를 다시 연결하거나 위치를 바꿔 주세요. 그동안은 백업이 저장되지 않아요.</p>}
         {settings && (
           <div className="backup-settings">
             <div>

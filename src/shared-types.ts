@@ -401,6 +401,7 @@ export interface AppInfo {
   tunnelLinked: boolean // playit 터널을 승인해 둠
   dataFolder: string
   backupFolderNow: string // 지금 백업이 저장되는 실제 폴더
+  backupFolderMissing: boolean // 고른 백업 폴더의 드라이브를 찾을 수 없다
 }
 
 // 서버 자동 동작 (서버 설정 > 자동)

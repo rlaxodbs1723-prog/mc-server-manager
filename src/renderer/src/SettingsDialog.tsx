@@ -398,7 +398,7 @@ export default function SettingsDialog({ folderPath, serverOn, mcVersion, softwa
           </div>
         )}
         {tab === '버전' && (
-          <VersionSection serverOn={serverOn} software={software} mcVersion={mcVersion} loaderVersion={loaderVersion} picked={picked} onPick={setPicked} />
+          <VersionSection folderPath={folderPath} serverOn={serverOn} software={software} mcVersion={mcVersion} loaderVersion={loaderVersion} picked={picked} onPick={setPicked} />
         )}
         {tab === '자동' && (
           <AutomationRows
