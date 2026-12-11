@@ -36,15 +36,18 @@ export async function downloads(csvText, githubToken = '') {
   return { total: win + mac + removed, win, mac, removed, latest: versions[0] ?? null, versions, history }
 }
 
-export async function accounts(key) {
+// authService: 클라우드(Pages)에서는 같은 사이트 주소로 부르면 로그인 중계를 건너뛰어서, 서비스 연결(AUTH_SERVICE)로 직접 부른다. 없으면 주소로 부른다
+export async function accounts(key, authService) {
   if (!key) throw new Error('관리자 열쇠가 없어요')
-  const res = await fetch(`https://cubepanel.kr/api/auth/stats?t=${Date.now()}`, { headers: { Authorization: `Bearer ${key}` } })
+  const url = `https://cubepanel.kr/api/auth/stats?t=${Date.now()}`
+  const init = { headers: { Authorization: `Bearer ${key}` } }
+  const res = authService ? await authService.fetch(url, init) : await fetch(url, init)
   if (!res.ok) throw new Error(`로그인 중계 응답 ${res.status}`)
   const text = await res.text()
   try {
     return JSON.parse(text)
   } catch {
-    throw new Error('로그인 중계 대신 사이트 화면이 돌아왔어요 (같은 주소로 부르면 중계를 건너뛰어요)')
+    throw new Error('로그인 중계 대신 사이트 화면이 돌아왔어요 (Pages 설정에 AUTH_SERVICE 서비스 연결이 필요해요)')
   }
 }
 
@@ -145,7 +148,7 @@ export async function handleStatsData(req, env) {
   const given = req.headers.get('x-stats-key') ?? ''
   if (!pw || !given || !(await sameText(given, pw))) return new Response('unauthorized', { status: 401, headers: { 'Cache-Control': 'no-store' } })
   const csv = await fetch(`https://raw.githubusercontent.com/${REPO}/main/stats/downloads.csv`).then((r) => (r.ok ? r.text() : '')).catch(() => '')
-  const [d, a, u, o] = await Promise.allSettled([downloads(csv, String(env.GITHUB_TOKEN ?? '').trim()), accounts(String(env.ADMIN_KEY ?? '').trim()), usage(String(env.GOATCOUNTER_TOKEN ?? '').trim()), serversFromDb(env.DB)])
+  const [d, a, u, o] = await Promise.allSettled([downloads(csv, String(env.GITHUB_TOKEN ?? '').trim()), accounts(String(env.ADMIN_KEY ?? '').trim(), env.AUTH_SERVICE), usage(String(env.GOATCOUNTER_TOKEN ?? '').trim()), serversFromDb(env.DB)])
   const pick = (r) => (r.status === 'fulfilled' ? r.value : { error: String(r.reason?.message ?? r.reason) })
   return Response.json({ at: new Date().toISOString(), downloads: pick(d), accounts: pick(a), usage: pick(u), servers: pick(o) }, { headers: { 'Cache-Control': 'no-store' } })
 }
