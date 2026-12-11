@@ -1,9 +1,11 @@
 // 통계 모으기: 내 컴퓨터 통계 앱(build-tools/stats-app.mjs)과 클라우드 /stats가 같이 쓴다. 열쇠·토큰은 인자로 받는다 (저장소에는 넣지 않는다)
 const REPO = 'rlaxodbs1723-prog/mc-server-manager'
 
-export async function downloads(csvText) {
-  const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers: { 'User-Agent': 'mc-cubepanel-stats' } })
-  if (!res.ok) throw new Error(`GitHub 응답 ${res.status}`)
+// githubToken: 있으면 GitHub 요청 한도가 훨씬 넉넉하다 (없으면 클라우드 서버 주소를 여럿이 나눠 써서 403이 자주 난다)
+export async function downloads(csvText, githubToken = '') {
+  const headers = { 'User-Agent': 'mc-cubepanel-stats', ...(githubToken && { Authorization: `Bearer ${githubToken}` }) }
+  const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers })
+  if (!res.ok) throw new Error(`GitHub 응답 ${res.status}` + (res.status === 403 && !githubToken ? ' (요청 한도. 클라우드에 GITHUB_TOKEN을 넣으면 풀려요)' : ''))
   const releases = await res.json()
   const live = {}
   for (const r of releases) {
@@ -38,7 +40,12 @@ export async function accounts(key) {
   if (!key) throw new Error('관리자 열쇠가 없어요')
   const res = await fetch(`https://cubepanel.kr/api/auth/stats?t=${Date.now()}`, { headers: { Authorization: `Bearer ${key}` } })
   if (!res.ok) throw new Error(`로그인 중계 응답 ${res.status}`)
-  return res.json()
+  const text = await res.text()
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new Error('로그인 중계 대신 사이트 화면이 돌아왔어요 (같은 주소로 부르면 중계를 건너뛰어요)')
+  }
 }
 
 // 앱이 보내는 사용 기록: app-open(앱 켜기) · app-ver-<버전> · app-create-<종류>(서버 만들기) · app-start-<종류>(서버 켜기) · app-feature-<기능>
@@ -138,7 +145,7 @@ export async function handleStatsData(req, env) {
   const given = req.headers.get('x-stats-key') ?? ''
   if (!pw || !given || !(await sameText(given, pw))) return new Response('unauthorized', { status: 401, headers: { 'Cache-Control': 'no-store' } })
   const csv = await fetch(`https://raw.githubusercontent.com/${REPO}/main/stats/downloads.csv`).then((r) => (r.ok ? r.text() : '')).catch(() => '')
-  const [d, a, u, o] = await Promise.allSettled([downloads(csv), accounts(String(env.ADMIN_KEY ?? '').trim()), usage(String(env.GOATCOUNTER_TOKEN ?? '').trim()), serversFromDb(env.DB)])
+  const [d, a, u, o] = await Promise.allSettled([downloads(csv, String(env.GITHUB_TOKEN ?? '').trim()), accounts(String(env.ADMIN_KEY ?? '').trim()), usage(String(env.GOATCOUNTER_TOKEN ?? '').trim()), serversFromDb(env.DB)])
   const pick = (r) => (r.status === 'fulfilled' ? r.value : { error: String(r.reason?.message ?? r.reason) })
   return Response.json({ at: new Date().toISOString(), downloads: pick(d), accounts: pick(a), usage: pick(u), servers: pick(o) }, { headers: { 'Cache-Control': 'no-store' } })
 }
