@@ -4,6 +4,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import {
+  automationWithDefaults,
   DEFAULT_AUTOMATION,
   PAPER_FIELDS,
   SOFTWARE_INFO,
@@ -35,9 +36,10 @@ import { notify } from './notify'
 import { analyzeCrash, analyzeJoinFailure } from './crash'
 import { applyOffSuggestions, offSuggestions, suggestFromCrash } from './mods'
 import { attachNeededBy } from './preflight'
+import { applyTempPort, originalPort, restorePort, setOriginalPort, TEMP_PORT_FILE } from './tempport'
 import { discordAutoFix } from './discord'
 import { readYamlValue, writeYamlValue } from './yamlvalue'
-import { appLog, emitEvent, forgetLastLog, getPlayers, getStartedAt, getState, serverPort, isEulaAccepted, onCrash, onJoinError, onServerEvent, onWorldError, startServer } from './runner'
+import { appLog, emitEvent, forgetLastLog, getPlayers, getStartedAt, getState, serverPort, isEulaAccepted, onCrash, onJoinError, onServerEvent, onWorldError, portFree, startServer } from './runner'
 
 const INFO_FILE = 'server-manager.json' // 서버 폴더마다 앱이 쓰는 정보 파일
 const CREATING_FILE = '.creating' // 만드는 중 표시. 다 만들면 지운다 (앱이 도중에 꺼지면 남는다)
@@ -114,13 +116,27 @@ export function memoryRange(): { minMb: number; maxMb: number; totalMb: number; 
   return { minMb: MIN_MEMORY_MB, maxMb, totalMb, defaultMb: Math.min(maxMb, defaultMemoryMb()) }
 }
 
-// 다른 서버가 쓰는 포트와 겹치지 않는 첫 포트 (자바는 25565부터, 배드락은 19132부터). 서버를 만들 때 자동으로 정한다
-// 배드락은 IPv6용으로 바로 다음 포트도 쓰므로 둘 다 비어 있어야 한다
-function freePort(bedrock = false): number {
-  const used = new Set(listServers(true).flatMap((s) => (s.software === 'bedrock' ? [serverPort(s.folderPath), serverPort(s.folderPath) + 1] : [serverPort(s.folderPath)])))
-  let port = bedrock ? BEDROCK_PORT : 25565
-  while ((used.has(port) || (bedrock && used.has(port + 1))) && port < 65534) port += bedrock ? 2 : 1
-  return port
+// ---------- 서버 포트 ----------
+// 새 서버도 기본 포트(자바 25565, 배드락 19132)를 쓴다. 공유기에서 25565만 직접 열어 둔 사람이 서버를 더 만들어도 밖에서 들어올 수 있게.
+// 같은 포트의 서버는 동시에 하나만 켜질 수 있어서, 켤 때 같은 포트로 이미 켜진 다른 서버가 있으면 이번에만 빈 포트로 켠다 (tempport.ts)
+
+// 같은 포트로 이미 켜져 있는(켜지는 중·꺼지는 중 포함) 다른 서버의 이름
+function runningOnSamePort(folderPath: string): { port: number; names: string[] } {
+  const port = serverPort(folderPath)
+  const names = listServers(true)
+    .filter((s) => s.folderPath !== folderPath && s.state !== 'stopped' && serverPort(s.folderPath) === port)
+    .map((s) => s.name)
+  return { port, names }
+}
+
+// 이번에 쓸 빈 포트: 지금 포트 다음부터, 이 앱의 다른 서버가 쓰는 포트와 이 컴퓨터에서 이미 쓰이는 포트를 피한다
+async function nextFreePort(folderPath: string, from: number, bedrock: boolean): Promise<number> {
+  const taken = new Set(listServers(true).filter((s) => s.folderPath !== folderPath).map((s) => serverPort(s.folderPath)))
+  for (let port = from + 1; port <= 65535; port++) {
+    if (taken.has(port)) continue
+    if ((await portFree(port)) && (!bedrock || (await portFree(port, true)))) return port
+  }
+  throw new Error(`${from}번 포트를 다른 서버가 쓰고 있는데, 대신 쓸 빈 포트를 찾지 못했어요.`)
 }
 
 // 배드락 전용 서버 만들기: 공식 서버를 받아 풀고, 설정(이름·인원·난이도 등)을 server.properties에 적는다
@@ -128,7 +144,7 @@ async function createBedrock(options: CreateServerOptions, report: (p: Progress)
   const { name, properties, iconFrom } = options
   report({ message: '버전 정보를 확인하고 있어요', phase: 'meta' })
   const { version, url } = await latestBedrock()
-  const port = freePort(true) // 폴더를 만들기 전에 정한다 (만든 뒤에는 이 서버 자신의 기본 포트가 쓰인 것으로 보인다)
+  const port = BEDROCK_PORT // 다른 서버와 같아도 기본 포트를 쓴다 (같이 켜려고 할 때 켜기 전에 알려 준다)
   const folderPath = freeFolder(name)
   const oldBackups = backupRoot(folderPath)
   if (fs.existsSync(oldBackups)) await shell.trashItem(oldBackups).catch(() => undefined)
@@ -243,13 +259,12 @@ async function importExisting(options: CreateServerOptions, report: (p: Progress
     ...(software !== 'vanilla' && loaderVersion && { loaderVersion }),
     memoryMb: memoryMb ? Math.round(Math.min(memoryRange().maxMb, Math.max(MIN_MEMORY_MB, Number(memoryMb) || 0))) || defaultMemoryMb() : defaultMemoryMb(),
     defaultsVersion: DEFAULTS_BY_VERSION.length, // 가져온 서버의 설정은 앱 기본값으로 덮어쓰지 않는다
+    automation: { autoSaveMin: DEFAULT_AUTOMATION.autoSaveMin }, // 앱에 새로 생긴 서버라 자동 저장 기본값(1분)을 적어 둔다
     folderPath,
     createdAt: new Date().toISOString()
   }
   fs.writeFileSync(path.join(folderPath, INFO_FILE), JSON.stringify(info, null, 2))
-  // 원래 쓰던 포트를 다른 서버가 이미 쓰고 있으면 겹치지 않는 포트로 바꾼다
-  const mine = serverPort(folderPath)
-  if (listServers(true).some((s) => s.folderPath !== folderPath && serverPort(s.folderPath) === mine)) writeProperties(folderPath, { 'server-port': String(freePort()) })
+  // 원래 쓰던 포트를 그대로 둔다 (공유기에서 그 포트로 열어 뒀을 수 있다). 같은 포트의 다른 서버와 같이 켜려고 하면 켜기 전에 알려 준다
   fs.rmSync(path.join(folderPath, CREATING_FILE), { force: true })
   report({ message: '완료' })
   return info
@@ -317,6 +332,7 @@ export async function createServer(
     javaComponent: javaComponentOf(meta),
     memoryMb: memoryMb ? Math.round(Math.min(memoryRange().maxMb, Math.max(MIN_MEMORY_MB, Number(memoryMb) || 0))) || defaultMemoryMb() : defaultMemoryMb(),
     ...(modpackOrigin && { modpack: modpackOrigin }),
+    automation: { autoSaveMin: DEFAULT_AUTOMATION.autoSaveMin }, // 새 서버는 자동 저장 1분 (값이 없는 예전 서버는 꺼진 것으로 본다)
     folderPath,
     createdAt: new Date().toISOString()
   }
@@ -327,9 +343,7 @@ export async function createServer(
   for (const [key, value] of Object.entries(properties ?? {})) {
     if (/^[a-z0-9.-]{1,64}$/.test(key)) chosen[key] = String(value).replace(/[\r\n]+/g, ' ').slice(0, 500)
   }
-  // 포트 칸이 없으니 다른 서버와 겹치지 않게 자동으로 정한다 (첫 서버는 기본 25565)
-  const port = freePort()
-  if (port !== 25565) chosen['server-port'] = String(port)
+  // 포트는 기본(25565) 그대로 둔다. 다른 서버와 같아도 되고, 같은 포트의 서버가 이미 켜져 있으면 켜기 전에 알려 준다
   if (Object.keys(chosen).length) writeProperties(folderPath, chosen)
   if (importWorldFrom) {
     report({ message: '싱글플레이 월드를 복사하고 있어요' })
@@ -456,6 +470,8 @@ export function cleanupUnfinished(): void {
   if (!fs.existsSync(root)) return
   for (const dir of fs.readdirSync(root)) {
     const folder = path.join(root, dir)
+    // 임시 포트로 켜져 있다가 앱이나 컴퓨터가 갑자기 꺼진 서버는 원래 포트로 되돌린다 (앱을 켤 때는 아무 서버도 켜져 있지 않다)
+    if (fs.existsSync(path.join(folder, TEMP_PORT_FILE))) restorePort(folder)
     if (!fs.existsSync(path.join(folder, CREATING_FILE))) continue
     try {
       fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
@@ -513,6 +529,23 @@ export const picksGc = (args: string[]): boolean => args.some((a) => /^-XX:\+Use
 export async function startServerAt(folderPath: string, report: (p: Progress) => void): Promise<void> {
   if (!isEulaAccepted(folderPath)) throw new Error('EULA에 동의해야 서버를 켤 수 있어요.')
   assertFree(folderPath) // 버전 바꾸기 등을 하는 중에는 켜지 않는다
+  restorePort(folderPath) // 지난번 임시 포트가 남아 있으면 원래 포트로 되돌리고 시작한다
+  // 같은 포트로 이미 켜진 다른 서버가 있으면 이번에만 빈 포트로 켠다 (끄면 원래 포트로 돌아간다)
+  const same = runningOnSamePort(folderPath)
+  if (same.names.length) {
+    const temp = await nextFreePort(folderPath, same.port, readServerInfo(folderPath).software === 'bedrock')
+    applyTempPort(folderPath, same.port, temp)
+    appLog(folderPath, `[앱] ${same.names.join(', ')} 서버가 이미 ${same.port}번 포트를 쓰고 있어서, 이번에는 ${temp}번 포트로 켜요. 서버를 끄면 원래 포트(${same.port})로 돌아가요. 다른 집 친구는 바뀐 주소로 들어와야 해요.`)
+  }
+  try {
+    await startOnPort(folderPath, report)
+  } catch (e) {
+    if (getState(folderPath) === 'stopped') restorePort(folderPath) // 켜지 못했으면 바로 되돌린다
+    throw e
+  }
+}
+
+async function startOnPort(folderPath: string, report: (p: Progress) => void): Promise<void> {
   if (readServerInfo(folderPath).software === 'bedrock') {
     // 이미 만든 서버도 켤 때 접속 방식을 맞춘다 (위 createBedrock의 transport 설명 참고)
     const props = readProperties(folderPath)
@@ -636,8 +669,11 @@ const MIN_MEMORY_MB = 1024
 export function getSettings(folderPath: string): ServerSettings {
   const info = readServerInfo(folderPath)
   const totalMb = Math.floor(os.totalmem() / 1024 / 1024)
+  const properties = readProperties(folderPath)
+  const original = originalPort(folderPath)
+  if (original != null) properties['server-port'] = String(original) // 임시 포트로 켜져 있어도 설정 창에는 원래 포트를 보여 준다
   return {
-    properties: readProperties(folderPath),
+    properties,
     memoryMb: info.memoryMb ?? 2048,
     autoRestart: info.autoRestart !== false,
     optimizeFlags: !!info.optimizeFlags,
@@ -646,7 +682,7 @@ export function getSettings(folderPath: string): ServerSettings {
     totalMemoryMb: totalMb,
     worldExists: worldExists(folderPath),
     javaArgs: info.javaArgs ?? '',
-    automation: { ...DEFAULT_AUTOMATION, ...info.automation },
+    automation: automationWithDefaults(info.automation),
     otherAutoStart: listServers(true)
       .filter((s) => s.folderPath !== folderPath && s.automation?.autoStart)
       .map((s) => ({ name: s.name, port: serverPort(s.folderPath) })),
@@ -705,6 +741,12 @@ export function saveSettings(folderPath: string, { properties, memoryMb, autoRes
     if (!/^[a-z0-9.-]{1,64}$/.test(key)) throw new Error(`잘못된 설정 이름이에요: ${key}`)
     clean[key] = String(value).replace(/[\r\n]+/g, ' ').slice(0, 500)
   }
+  // 임시 포트로 켜져 있는 동안 서버 포트를 바꾸면, 지금 쓰는 포트는 그대로 두고 끌 때 그 포트로 바뀌게 한다
+  if (clean['server-port'] && originalPort(folderPath) != null) {
+    const p = Number(clean['server-port'])
+    if (Number.isInteger(p) && p > 0 && p < 65536) setOriginalPort(folderPath, p)
+    delete clean['server-port']
+  }
   if (Object.keys(clean).length) writeProperties(folderPath, clean)
 
   if (memoryMb != null) {
@@ -718,7 +760,7 @@ export function saveSettings(folderPath: string, { properties, memoryMb, autoRes
     if (autoRestart != null) info.autoRestart = !!autoRestart
     if (optimizeFlags != null) info.optimizeFlags = !!optimizeFlags
     if (javaArgs != null) info.javaArgs = String(javaArgs).replace(/[\r\n]+/g, ' ').trim().slice(0, 1000)
-    if (automation) info.automation = cleanAutomation({ ...DEFAULT_AUTOMATION, ...info.automation, ...automation })
+    if (automation) info.automation = cleanAutomation({ ...automationWithDefaults(info.automation), ...automation })
     fs.writeFileSync(path.join(folderPath, INFO_FILE), JSON.stringify(info, null, 2))
   }
 }
@@ -788,6 +830,11 @@ const serverName = (folderPath: string): string => {
 
 // 서버가 다 켜지면 알려 준다 (켜는 데 오래 걸리는 모드 서버용). 창을 보고 있으면 알리지 않는다
 onServerEvent((e) => {
+  // 임시 포트로 켰던 서버가 꺼지면(튕긴 것 포함) 원래 포트로 되돌린다
+  if (e.type === 'status' && e.state === 'stopped') {
+    const back = restorePort(e.folderPath)
+    if (back != null) appLog(e.folderPath, `[앱] 서버 포트를 원래 포트(${back})로 되돌렸어요.`)
+  }
   if (e.type === 'status' && e.state === 'running') {
     const chain = chainOf(e.folderPath)
     autoFix.delete(e.folderPath)
@@ -938,7 +985,7 @@ export function renameServer(folderPath: string, name: string): void {
 }
 
 // '.server-manager-discord.json'은 디스코드 웹후크 주소(비밀 값)라서 복제본에 넣지 않는다 (복제본이 같은 채널에 알림을 보내지 않게)
-const SKIP_ON_COPY = new Set(['logs', 'crash-reports', CREATING_FILE, 'session.lock', '.server-manager-running', '.server-manager-discord.json'])
+const SKIP_ON_COPY = new Set(['logs', 'crash-reports', CREATING_FILE, 'session.lock', '.server-manager-running', '.server-manager-discord.json', TEMP_PORT_FILE])
 
 export async function duplicateServer(folderPath: string, name: string): Promise<ServerInfo> {
   if (getState(folderPath) !== 'stopped') throw new Error('서버를 끈 다음에 복제할 수 있어요.')

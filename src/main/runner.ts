@@ -217,7 +217,7 @@ export function serverPort(folderPath: string): number {
 }
 
 // 같은 포트를 이미 다른 프로그램이 쓰고 있으면 서버가 시작하다가 죽는다.
-function portFree(port: number, udp = false): Promise<boolean> {
+export function portFree(port: number, udp = false): Promise<boolean> {
   if (udp) {
     return new Promise((resolve) => {
       const sock = dgram.createSocket('udp4')

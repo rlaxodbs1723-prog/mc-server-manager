@@ -224,7 +224,7 @@ export type ServerState = 'stopped' | 'starting' | 'running' | 'stopping'
 export type InviteStatus =
   | { state: 'off' }
   | { state: 'opening'; lan: string[] }
-  | { state: 'open'; address: string; lan: string[]; port: number; tunnel?: boolean; domain?: string; domainError?: string; udpFailed?: number[] } // udpFailed: 공유기가 열어 주지 않은 음성(보이스챗) UDP 포트 // tunnel: playit 터널 주소 / port: 이 컴퓨터에서 서버가 쓰는 포트 / domain: 이름 주소(이름.cubepanel.kr) / domainError: 이름 주소를 만들어 뒀는데 갱신하지 못한 이유
+  | { state: 'open'; address: string; lan: string[]; port: number; tunnel?: boolean; domain?: string; domainError?: string; udpFailed?: number[]; checking?: boolean; movedFrom?: number } // movedFrom: 같은 포트의 다른 서버가 켜져 있어서 이번에만 다른 포트(port)로 켰을 때 원래 포트 // checking: 공유기 포트는 열었고, 서버가 다 켜지면 바깥에서 정말 접속되는지 확인하는 중 // udpFailed: 공유기가 열어 주지 않은 음성(보이스챗) UDP 포트 // tunnel: playit 터널 주소 / port: 이 컴퓨터에서 서버가 쓰는 포트 / domain: 이름 주소(이름.cubepanel.kr) / domainError: 이름 주소를 만들어 뒀는데 갱신하지 못한 이유
   | { state: 'failed'; message: string; lan: string[]; port: number }
 
 export type ServerEvent =
@@ -413,7 +413,9 @@ export interface ServerAutomation {
   autoSaveMin: number // 사람이 있는 동안 이만큼(분)마다 월드를 저장한다 (튕겨도 덜 되돌아가게). 0이면 안 함
   startBackup: boolean // 켜기 전에 월드를 자동으로 백업한다 (지난 백업 뒤에 바뀌었을 때만)
 }
-export const DEFAULT_AUTOMATION: ServerAutomation = { autoStart: false, dailyRestart: '', emptyStopMin: 0, welcome: '', autoSaveMin: 0, startBackup: true }
+export const DEFAULT_AUTOMATION: ServerAutomation = { autoStart: false, dailyRestart: '', emptyStopMin: 0, welcome: '', autoSaveMin: 1, startBackup: true } // 새 서버의 기본값
+// 저장된 값에 기본값을 채운다. 자동 저장은 기본값이 1분이 되기 전에 만든 서버(값이 저장돼 있지 않음)는 예전처럼 꺼진 것으로 본다 (새 서버는 만들 때 1을 적어 둔다)
+export const automationWithDefaults = (a?: Partial<ServerAutomation>): ServerAutomation => ({ ...DEFAULT_AUTOMATION, autoSaveMin: 0, ...a })
 
 // Paper·Purpur 전용 설정 (bukkit.yml · spigot.yml · config/paper-world-defaults.yml). 처음 켠 뒤에 파일이 생긴다
 export interface PaperField {

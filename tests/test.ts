@@ -3,7 +3,7 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { SHARE_PERMS, arclightLabel, sameMod } from '../src/shared-types'
+import { DEFAULT_AUTOMATION, SHARE_PERMS, arclightLabel, automationWithDefaults, sameMod } from '../src/shared-types'
 import { preferCurseForge } from '../src/main/merge'
 import { readYamlValue, writeYamlValue } from '../src/main/yamlvalue'
 import { readProperties, writeProperties } from '../src/main/properties'
@@ -199,6 +199,16 @@ async function quick(): Promise<void> {
     expect(a.autoSaveMin === 60 && a.welcome === '어서 와요', `너무 큰 값/다른 값이 사라졌어요: ${JSON.stringify(a)}`)
     saveSettings(dir, { automation: { autoSaveMin: -5 } as never })
     expect(readServerInfo(dir).automation!.autoSaveMin === 0, '음수가 0으로 안 바뀌었어요')
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  await check('자동 저장 기본값: 새 서버는 1분, 값이 저장 안 된 예전 서버는 꺼진 그대로 (다른 자동 설정을 저장해도)', () => {
+    expect(DEFAULT_AUTOMATION.autoSaveMin === 1, `기본값: ${DEFAULT_AUTOMATION.autoSaveMin}`)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-autosave-'))
+    fs.writeFileSync(path.join(dir, 'server-manager.json'), JSON.stringify({ name: 't', software: 'vanilla', mcVersion: '1.21', createdAt: '' }))
+    expect(automationWithDefaults(readServerInfo(dir).automation).autoSaveMin === 0, '예전 서버의 자동 저장이 켜졌어요')
+    saveSettings(dir, { automation: { welcome: '안녕' } as never })
+    const a = readServerInfo(dir).automation!
+    expect(a.autoSaveMin === 0 && a.welcome === '안녕', `다른 설정을 저장했더니 자동 저장이 켜졌어요: ${JSON.stringify(a)}`)
     fs.rmSync(dir, { recursive: true, force: true })
   })
   await check('이번 변경: 보이는 거리 기본값 16은 10일 때만 바꾸고 직접 정한 값은 둔다 / 스폰 보호 0', () => {
@@ -1612,7 +1622,7 @@ async function importChecks(): Promise<void> {
     expect(/서버 폴더로 보이지 않아요/.test(why(mk('junk', { 'readme.txt': 'x' }))), '일반 안내가 바뀌었어요')
   })
 
-  await check('가져오기: 폴더 복사·정보 파일·포트 겹침 피하기·원본 그대로·실패하면 흔적 없음', async () => {
+  await check('가져오기: 폴더 복사·정보 파일·원래 포트 그대로(겹쳐도)·원본 그대로·실패하면 흔적 없음', async () => {
     const src = mk('mine', {
       'server.jar': 'jar',
       'server.properties': 'server-port=25565\nlevel-name=world\n',
@@ -1628,11 +1638,13 @@ async function importChecks(): Promise<void> {
     expect(!fs.existsSync(path.join(f, 'logs')) && !fs.existsSync(path.join(f, 'world', 'session.lock')) && !fs.existsSync(path.join(f, '.creating')), '빼야 할 파일이 따라왔거나 만드는 중 표시가 남았어요')
     const info = JSON.parse(fs.readFileSync(path.join(f, 'server-manager.json'), 'utf8')) as { software: string; mcVersion: string; memoryMb: number; defaultsVersion: number }
     expect(info.software === 'paper' && info.mcVersion === '1.21' && info.memoryMb === 3072 && info.defaultsVersion >= 2, `정보 파일: ${JSON.stringify(info)}`)
+    expect(readServerInfo(f).automation?.autoSaveMin === 1, `새로 가져온 서버의 자동 저장 기본값: ${JSON.stringify(readServerInfo(f).automation)}`)
     expect(fs.readFileSync(path.join(f, 'server.properties'), 'utf8').includes('server-port=25565') && !/white-list/.test(fs.readFileSync(path.join(f, 'server.properties'), 'utf8')), '첫 서버의 설정이 바뀌었어요')
     expect(fs.existsSync(path.join(src, 'logs', 'latest.log')) && fs.existsSync(path.join(src, 'world', 'session.lock')), '원본이 바뀌었어요')
     const second = await createServer({ name: '가져오기 시험', software: 'paper', mcVersion: '1.21', loaderVersion: '100', importFrom: src }, () => undefined)
     expect(second.folderPath !== f, '같은 이름이라 폴더가 겹쳤어요')
-    expect(/server-port=2556[6-9]/.test(fs.readFileSync(path.join(second.folderPath, 'server.properties'), 'utf8')), '같은 포트를 그대로 썼어요')
+    // 공유기에서 25565만 열어 둔 사람도 들어올 수 있게 원래 포트를 그대로 둔다 (같이 켜려고 할 때 켜기 전에 알려 준다)
+    expect(fs.readFileSync(path.join(second.folderPath, 'server.properties'), 'utf8').includes('server-port=25565'), '가져온 서버의 포트를 바꿨어요')
     const noJar = mk('nojar', { 'server.properties': '', 'readme.txt': 'x' })
     const before = fs.readdirSync(path.dirname(f)).length
     let msg = ''
@@ -2249,7 +2261,7 @@ async function modpackServers(): Promise<void> {
     expect(fs.readFileSync(path.join(f, 'server.jar')).length > 1000, '서버 실행 파일이 바뀌었어요')
     expect(readServerInfo(f).memoryMb !== 99999 && readServerInfo(f).name === '자동 테스트 나쁜 모드팩', '앱 설정 파일이 바뀌었어요')
     const p = readProperties(f)
-    // 서버 포트는 앱이 겹치지 않게 자동으로 정한다. 모드팩이 심은 server-port=25565가 그대로 들어갔다면 다른 서버와 포트가 겹친다
+    // 서버 포트는 만들 때 고른 값(25596)이어야 한다. 모드팩이 심은 server-port=25565가 그대로 들어갔다면 다른 서버와 포트가 겹친다
     const portClash = listServers().some((x) => x.folderPath !== f && readProperties(x.folderPath)['server-port'] === p['server-port'])
     expect(p['enable-rcon'] !== 'true' && p['rcon.password'] !== 'hacked' && !portClash && p['server-port'] !== '25565', `보안 설정이 바뀌었어요: rcon=${p['enable-rcon']} port=${p['server-port']} 겹침=${portClash}`)
     expect(p.motd === 'pack motd', '일반 설정(motd)은 들어가야 해요')

@@ -58,10 +58,16 @@ function fromMcmod(text: string): Omit<ModMeta, 'name'> & { name?: string } {
   return { name: /"name"\s*:\s*"([^"]+)"/.exec(text)?.[1], provides: [...text.matchAll(/"modid"\s*:\s*"([^"]+)"/gi)].map((m) => m[1].toLowerCase()), needs: [] }
 }
 
+// 안에 든 jar를 메모리로 읽을 때의 최대 크기 (이보다 크면 정보 파일만 빠지고 건너뛴다)
+const NESTED_JAR_MAX = 64 * 1024 * 1024
+
 // jar 하나(와 안에 든 jar들)의 정보
 async function readMod(jar: string | Buffer, forge: boolean, depth = 0): Promise<ModMeta | null> {
-  const files = await readEntries(jar, (n) =>
-    ['fabric.mod.json', 'quilt.mod.json', 'META-INF/mods.toml', 'META-INF/neoforge.mods.toml', 'mcmod.info'].includes(n) || (depth < 2 && /^META-INF\/(jars|jarjar)\/[^/]+\.jar$/i.test(n))
+  // 안에 든 jar는 수십 MB인 것도 있다 (arcade-replay 약 10MB): 2MB 기본 제한이면 건너뛰어져 "필요한 모드가 없다"고 잘못 뜬다
+  const files = await readEntries(
+    jar,
+    (n) => ['fabric.mod.json', 'quilt.mod.json', 'META-INF/mods.toml', 'META-INF/neoforge.mods.toml', 'mcmod.info'].includes(n) || (depth < 2 && /^META-INF\/(jars|jarjar)\/[^/]+\.jar$/i.test(n)),
+    NESTED_JAR_MAX
   )
   let meta: (Omit<ModMeta, 'name'> & { name?: string }) | null = null
   try {

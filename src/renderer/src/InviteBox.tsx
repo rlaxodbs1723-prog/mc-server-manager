@@ -25,11 +25,15 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
 
   // 주소를 만들다가("준비 중") 빨간 "밖에서 접속할 수 없어요"로 바뀌면 누르지 않아도 원인과 해결법 창을 바로 띄운다.
   // 이미 빨간 상태인 서버 화면을 열 때는 띄우지 않는다 (화면을 열 때마다 창이 뜨면 귀찮다)
+  // 서버가 켜진 뒤 저절로 하는 바깥 접속 확인("확인 중")에서 막힌 게 드러나 빨간 표시로 바뀔 때도 같다
   const prevState = useRef(invite.state)
+  const prevChecking = useRef(false)
+  const nowChecking = invite.state === 'open' && !!invite.checking
   useEffect(() => {
-    if (prevState.current === 'opening' && invite.state === 'failed') setHelp(true)
+    if ((prevState.current === 'opening' || prevChecking.current) && invite.state === 'failed') setHelp(true)
     prevState.current = invite.state
-  }, [invite.state])
+    prevChecking.current = nowChecking
+  }, [invite.state, nowChecking])
 
   // "준비 중"이 오래 걸리면(공유기가 자동으로 안 열려서 직접 연 포트인지 확인하는 중) 이유를 알려 준다
   const [slow, setSlow] = useState(false)
@@ -95,6 +99,20 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
           음성 포트 안 열림
         </span>
       ) : null}
+      {invite.movedFrom != null && (
+        <span
+          className="name-bad"
+          title={`같은 포트(${invite.movedFrom})를 쓰는 다른 서버가 이미 켜져 있어서, 이번에만 ${invite.port}번 포트로 켰어요. 서버를 끄면 원래 포트로 돌아가요. 공유기에서 포트포워딩을 직접 해 뒀다면 ${invite.port}번 포트도 열어야 다른 집 친구가 들어올 수 있어요.`}
+        >
+          {`임시 포트 ${invite.port}`}
+        </span>
+      )}
+      {invite.checking && (
+        <span className="invite-checking" title="공유기 포트는 열렸어요. 서버가 다 켜지면 다른 곳(인터넷 바깥)에서 정말 접속되는지 한 번 확인해요. 윈도우 방화벽이나 통신사가 막고 있으면 여기서 드러나요.">
+          <span className="spinner" />
+          밖에서 접속 확인 중…
+        </span>
+      )}
       {invite.domainError && (
         <span className="name-bad" title={invite.domainError}>
           이름 주소 연결 안 됨
@@ -151,7 +169,7 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
       >
         <Info size={14} />
       </button>
-      <button onClick={check} disabled={checking} title="밖에서 접속되는지 확인">
+      <button onClick={check} disabled={checking || !!invite.checking} title="밖에서 접속되는지 확인">
         {checking ? <span className="spinner" /> : <Radar size={14} />}
       </button>
       </>

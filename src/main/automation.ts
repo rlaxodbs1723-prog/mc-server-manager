@@ -3,20 +3,20 @@
 // - 아무도 없이 정한 시간이 지나면 끄기
 // - 앱을 켜면 서버도 켜기
 // - 들어온 사람에게 환영 메시지
-import { DEFAULT_AUTOMATION, type ServerAutomation } from '../shared-types'
+import { automationWithDefaults, type ServerAutomation } from '../shared-types'
 import { bedrockTellraw, isBedrockFolder } from './bedrock'
 import { notify } from './notify'
 import os from 'os'
-import { appLog, getPlayers, getState, onServerEvent, quietQuery, sendQuiet, serverPort, stopServer } from './runner'
+import { appLog, getPlayers, getState, onServerEvent, quietQuery, sendQuiet, stopServer } from './runner'
 import { listServers, readServerInfo } from './servers'
 
 const PLAYER_NAME = /^[A-Za-z0-9_]{3,16}$/
 
 function automationOf(folderPath: string): ServerAutomation {
   try {
-    return { ...DEFAULT_AUTOMATION, ...readServerInfo(folderPath).automation }
+    return automationWithDefaults(readServerInfo(folderPath).automation)
   } catch {
-    return DEFAULT_AUTOMATION // 서버가 지워졌다
+    return automationWithDefaults() // 서버가 지워졌다
   }
 }
 
@@ -203,7 +203,7 @@ setInterval(() => {
 
 // ---------- 앱을 켤 때 ----------
 // 여러 개면 한꺼번에 켜지 않고 목록 순서대로 하나씩 켠다 (다 켜진 뒤 다음 것).
-// 다른 서버와 포트가 겹치거나, 켜면 메모리가 모자란 서버는 건너뛰고 알린다
+// 켜면 메모리가 모자란 서버는 건너뛰고 알린다. 먼저 켠 서버와 포트가 겹치면 이번에만 빈 포트로 켠다
 const START_WAIT_MS = 10 * 60_000 // 한 서버가 다 켜지기를 기다리는 최대 시간 (모드 서버는 오래 걸린다)
 
 async function waitStarted(folderPath: string): Promise<void> {
@@ -217,16 +217,10 @@ export async function autoStartServers(): Promise<void> {
   if (!list.length) return
   const totalMb = Math.floor(os.totalmem() / 1048576)
   let usedMb = 0 // 앱이 켠 서버들이 쓸 메모리
-  const usedPorts = new Set(listServers(true).filter((s) => s.state !== 'stopped').map((s) => serverPort(s.folderPath)))
   const skipped: string[] = []
   for (const s of list) {
-    const port = serverPort(s.folderPath)
     const mem = s.memoryMb ?? 2048
-    if (usedPorts.has(port)) {
-      appLog(s.folderPath, `다른 서버가 같은 포트(${port})를 쓰고 있어서 자동으로 켜지 않았어요. 설정 → 접속에서 포트를 바꿔 주세요.`)
-      skipped.push(`${s.name} (포트 겹침)`)
-      continue
-    }
+    // 포트가 먼저 켠 서버와 겹치면 건너뛰지 않는다: 켤 때 이번에만 빈 포트로 켜고 콘솔과 주소 옆에 알린다 (servers.ts startServerAt)
     // 윈도우가 쓸 2GB는 남긴다
     if (usedMb + mem > totalMb - 2048) {
       appLog(s.folderPath, '먼저 켠 서버들 때문에 메모리가 모자라서 자동으로 켜지 않았어요.')
@@ -235,7 +229,6 @@ export async function autoStartServers(): Promise<void> {
     }
     try {
       await starter(s.folderPath)
-      usedPorts.add(port)
       usedMb += mem
       await waitStarted(s.folderPath) // 다 켜질 때까지 기다렸다가 다음 서버
     } catch (e) {

@@ -10,6 +10,7 @@ import { readProperties } from './properties'
 import fs from 'fs'
 import path from 'path'
 import { domainProblem, refreshDomain, setDomainOffline } from './domain'
+import { originalPort } from './tempport'
 import { closeAllTunnels, closeTunnel, linkTunnel, markTunnelUsed, onTunnelHealth, openTunnel, tunnelLinked, wasTunnelUsed } from './tunnel'
 
 const status = new Map<string, InviteStatus>() // 서버 폴더 -> 초대 상태
@@ -107,13 +108,25 @@ const withPort = (host: string, port: number, bedrock = false): string => (port 
 const domainAddress = (host: string, port: number, bedrock = false): string => (bedrock ? withPort(host, port, true) : host)
 
 function set(folderPath: string, invite: InviteStatus): void {
+  // 같은 포트의 다른 서버 때문에 이번에만 다른 포트로 켰으면, 주소 옆에 알리려고 원래 포트를 같이 담는다
+  if (invite.state === 'open') {
+    const { movedFrom: _m, ...rest } = invite
+    void _m
+    const original = originalPort(folderPath)
+    invite = original != null && original !== invite.port ? { ...rest, movedFrom: original } : rest
+  }
   status.set(folderPath, invite)
   emitEvent({ type: 'invite', folderPath, invite })
 }
 
 export const getInvite = (folderPath: string): InviteStatus => status.get(folderPath) ?? { state: 'off' }
 
+// 열 때마다 번호를 올려서, 서버를 껐다 켜거나 다시 열면 앞서 시작한 바깥 확인이 결과를 덮어쓰지 않게 한다
+const openSeq = new Map<string, number>()
+
 async function open(folderPath: string, name: string): Promise<void> {
+  const seq = (openSeq.get(folderPath) ?? 0) + 1
+  openSeq.set(folderPath, seq)
   const port = serverPort(folderPath)
   const bedrock = isBedrockFolder(folderPath) // 배드락은 UDP로 접속한다
   const proto = 'TCP' // 배드락도 server-port는 TCP (접속자용 UDP 포트는 따로 연다)
@@ -186,9 +199,76 @@ async function open(folderPath: string, name: string): Promise<void> {
     return set(folderPath, { state: 'failed', message, lan, port })
   }
   markTunnelUsed(folderPath, false)
-  set(folderPath, { state: 'open', address: withPort(result.externalIp, port, bedrock), lan, port, ...(udpFailed.length && { udpFailed }) })
+  // 공유기가 포트를 열어 줬다고 해도 윈도우 방화벽이나 통신사가 막으면 밖에서 못 들어온다. 서버가 다 켜지면 바깥에서 한 번 확인한다 (그동안 "확인 중" 표시)
+  set(folderPath, { state: 'open', address: withPort(result.externalIp, port, bedrock), lan, port, ...(udpFailed.length && { udpFailed }), checking: true })
   // 이름 주소를 만들어 뒀으면 지금 IP로 갱신하고, 끝나면 접속 주소를 이름 주소로 보여 준다 (실패해도 IP 주소가 그대로 쓰인다)
   void refreshDomain(folderPath).then((host) => setInviteDomain(folderPath, host ? domainAddress(host, port, bedrock) : undefined))
+  void verifyOpened(folderPath, result.externalIp, port, bedrock, seq)
+}
+
+// UPnP로 연 포트가 정말 밖에서 접속되는지, 서버가 다 켜진 뒤 바깥 서비스로 한 번 확인한다.
+// 막혀 있으면 "확인" 버튼을 눌렀을 때처럼 터널로 넘기거나(터널 연결된 자바) 빨간 표시로 바꾼다. 확인 서비스에 못 닿으면 초록 그대로 둔다
+const VERIFY_WAIT_MS = 10 * 60 * 1000 // 모드 서버는 다 켜지는 데 오래 걸린다
+async function verifyOpened(folderPath: string, ip: string, port: number, bedrock: boolean, seq: number): Promise<void> {
+  const still = (): boolean => openSeq.get(folderPath) === seq && getInvite(folderPath).state === 'open'
+  const done = (): void => {
+    const cur = getInvite(folderPath)
+    if (!still() || cur.state !== 'open' || !cur.checking) return
+    const { checking: _c, ...rest } = cur
+    void _c
+    set(folderPath, rest)
+  }
+  const deadline = Date.now() + VERIFY_WAIT_MS
+  while (getState(folderPath) !== 'running') {
+    if (!still() || getState(folderPath) === 'stopped') return
+    if (Date.now() > deadline) return done() // 너무 오래 걸리면 확인하지 않고 둔다 (버튼으로 직접 확인할 수 있다)
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+  }
+  // 시험용: MCSM_FAKE_INVITE=blocked 이면 포트는 열렸지만 밖에서 막힌 척한다
+  const probe = (): Promise<boolean> =>
+    process.env.MCSM_FAKE_INVITE === 'blocked' ? Promise.resolve(false) : bedrock ? tcpOpenFromOutside(ip, port) : mcstatusOnline(withPort(ip, port, false), false)
+  let reachable: boolean
+  try {
+    reachable = await probe()
+    // 다 켜진 직전이라 바깥 확인이 한 번 빗나갈 수 있어서, 안 되면 잠깐 뒤에 한 번 더 본다
+    if (!reachable && still()) {
+      await new Promise((resolve) => setTimeout(resolve, 10_000))
+      if (!still()) return
+      reachable = await probe()
+    }
+  } catch (e) {
+    console.log(`[invite] outside check unavailable: ${(e as Error)?.message ?? e}`)
+    return done() // 확인 서비스에 못 닿았다: 열렸다고 본다
+  }
+  if (!still()) return
+  console.log(`[invite] outside check ${ip}:${port}: ${reachable ? 'reachable' : 'blocked'}`)
+  if (reachable) {
+    appLog(folderPath, '[앱] 밖에서도 접속되는 것을 확인했어요.')
+    return done()
+  }
+  const cur = getInvite(folderPath)
+  if (cur.state === 'open') markUnreachable(folderPath, cur, bedrock)
+}
+
+// 밖에서 접속되지 않을 때의 안내. 어느 포트가 막혔는지 같이 알려 준다 (서버를 여러 개 쓰면 25565만 열어 두고 다른 포트는 안 연 경우가 많다)
+function unreachableMessage(folderPath: string, tunnel: boolean, bedrock: boolean): string {
+  const p = serverPort(folderPath)
+  return tunnel
+    ? '밖에서 접속되지 않아요. 터널 연결이 끊겼을 수 있어요. 서버를 껐다 켜 보세요.'
+    : bedrock
+      ? `밖에서 ${p}번 포트로 접속되지 않아요. 공유기에서 TCP와 UDP ${p}번 포트를 둘 다 이 컴퓨터로 열어야 해요. 윈도우 방화벽이 배드락 서버를 막고 있거나, 공유기가 두 개(공유기 뒤에 또 공유기)이거나, 통신사가 포트를 막았을 수도 있어요.`
+      : `밖에서 ${p}번 포트로 접속되지 않아요. 공유기에서 TCP ${p}번 포트가 이 컴퓨터로 열려 있는지 확인해 주세요.${p !== 25565 ? ' 다른 서버용으로 연 25565번 포트는 이 서버에 쓰이지 않아요.' : ''} 윈도우 방화벽이 Java를 막고 있거나, 공유기가 두 개(공유기 뒤에 또 공유기)이거나, 통신사가 포트를 막았을 수도 있어요.`
+}
+
+// 공유기 포트는 열렸는데 실제로는 막힌 경우: 빨간 표시로 바꿔서 터널로 열 수 있게 한다 (터널을 연결해 둔 사람은 바로 터널로)
+function markUnreachable(folderPath: string, invite: Extract<InviteStatus, { state: 'open' }>, bedrock: boolean): string {
+  const message = unreachableMessage(folderPath, !!invite.tunnel, bedrock)
+  if (!invite.tunnel) {
+    const port = serverPort(folderPath)
+    if (tunnelLinked() && !bedrock) void openViaTunnel(folderPath, port, invite.lan, message)
+    else set(folderPath, { state: 'failed', message, lan: invite.lan, port })
+  }
+  return message
 }
 
 // 직접 연 포트 확인: 내 공인 IP를 알아내고, 서버가 켜지면 바깥 인터넷에서 그 주소로 접속되는지 본다. 접속되면 IP, 아니면 null
@@ -309,6 +389,7 @@ export async function useTunnel(folderPath: string): Promise<void> {
 }
 
 async function close(folderPath: string): Promise<void> {
+  openSeq.set(folderPath, (openSeq.get(folderPath) ?? 0) + 1) // 진행 중인 바깥 확인을 그만두게 한다
   clearInterval(domainBeats.get(folderPath))
   domainBeats.delete(folderPath)
   void setDomainOffline(folderPath) // 서버가 꺼졌으니 이름 주소의 DNS 기록을 치운다 (이름은 남는다)
@@ -376,24 +457,27 @@ export async function checkReachable(folderPath: string): Promise<{ ok: boolean;
   const target = invite.tunnel ? invite.address : `${invite.address.replace(/:\d+$/, '')}:${serverPort(folderPath)}`
   const bedrock = isBedrockFolder(folderPath)
   if (bedrock && invite.tunnel) throw new Error('터널로 연 배드락 서버는 접속을 확인할 수 없어요.')
+  let ok: boolean
   try {
-    if (bedrock ? await tcpOpenFromOutside(invite.address.replace(/:\d+$/, ''), serverPort(folderPath)) : await mcstatusOnline(target, false))
-      return { ok: true, message: bedrock ? '밖에서도 접속돼요! (TCP 포트만 확인할 수 있어서, UDP 포트도 같이 열려 있어야 해요.) 플레이어에게 주소를 보내 주세요.' : '밖에서도 접속돼요! 플레이어에게 주소를 보내 주세요.' }
-    // 어느 포트가 막혔는지 같이 알려 준다 (서버를 여러 개 쓰면 25565만 열어 두고 다른 포트는 안 연 경우가 많다)
-    const p = serverPort(folderPath)
-    const message = invite.tunnel
-      ? '밖에서 접속되지 않아요. 터널 연결이 끊겼을 수 있어요. 서버를 껐다 켜 보세요.'
-      : bedrock
-        ? `밖에서 ${p}번 포트로 접속되지 않아요. 공유기에서 TCP와 UDP ${p}번 포트를 둘 다 이 컴퓨터로 열어야 해요. 윈도우 방화벽이 배드락 서버를 막고 있거나, 공유기가 두 개(공유기 뒤에 또 공유기)이거나, 통신사가 포트를 막았을 수도 있어요.`
-        : `밖에서 ${p}번 포트로 접속되지 않아요. 공유기에서 TCP ${p}번 포트가 이 컴퓨터로 열려 있는지 확인해 주세요.${p !== 25565 ? ' 다른 서버용으로 연 25565번 포트는 이 서버에 쓰이지 않아요.' : ''} 윈도우 방화벽이 Java를 막고 있거나, 공유기가 두 개(공유기 뒤에 또 공유기)이거나, 통신사가 포트를 막았을 수도 있어요.`
-    // 공유기 포트는 열렸는데 실제로는 막힌 경우: 빨간 표시로 바꿔서 터널로 열 수 있게 한다 (터널을 연결해 둔 사람은 바로 터널로)
-    if (!invite.tunnel && getInvite(folderPath).state === 'open') {
-      const port = serverPort(folderPath)
-      if (tunnelLinked() && !bedrock) void openViaTunnel(folderPath, port, invite.lan, message)
-      else set(folderPath, { state: 'failed', message, lan: invite.lan, port })
-    }
-    return { ok: false, message }
+    ok = bedrock ? await tcpOpenFromOutside(invite.address.replace(/:\d+$/, ''), serverPort(folderPath)) : await mcstatusOnline(target, false)
   } catch {
     throw new Error('확인 서비스에 연결하지 못했어요. 잠시 뒤에 다시 해 보세요.')
   }
+  if (ok) {
+    // 자동 확인이 아직 도는 중이면 결과가 나왔으니 "확인 중" 표시를 내린다
+    const cur = getInvite(folderPath)
+    if (cur.state === 'open' && cur.checking) {
+      openSeq.set(folderPath, (openSeq.get(folderPath) ?? 0) + 1)
+      const { checking: _c, ...rest } = cur
+      void _c
+      set(folderPath, rest)
+    }
+    return { ok: true, message: bedrock ? '밖에서도 접속돼요! (TCP 포트만 확인할 수 있어서, UDP 포트도 같이 열려 있어야 해요.) 플레이어에게 주소를 보내 주세요.' : '밖에서도 접속돼요! 플레이어에게 주소를 보내 주세요.' }
+  }
+  const cur = getInvite(folderPath)
+  if (cur.state === 'open' && !cur.tunnel) {
+    openSeq.set(folderPath, (openSeq.get(folderPath) ?? 0) + 1) // 자동 확인이 돌고 있으면 그만두게 한다 (이미 결과가 나왔다)
+    return { ok: false, message: markUnreachable(folderPath, cur, bedrock) }
+  }
+  return { ok: false, message: unreachableMessage(folderPath, !!invite.tunnel, bedrock) }
 }

@@ -160,6 +160,7 @@ button:disabled { cursor: default; }
 
 .chip { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 8px; font-size: 12px; font-weight: 600; background: var(--surface-2); color: var(--text-2); }
 .chip.warn { background: var(--warning-soft); color: var(--warning); }
+.setting-desc.warn { color: var(--warning); } /* "앱을 켜면 켜기" 서버끼리 포트가 같을 때 */
 .chip.blue { background: var(--primary-soft); color: var(--primary); }
 
 /* 서버 종류 아이콘 */
@@ -582,6 +583,7 @@ button.player.history .hint { flex-shrink: 0; white-space: nowrap; }
 .invite-inline .spinner { width: 12px; height: 12px; }
 .invite-inline.muted { background: var(--surface-2); color: var(--text-3); gap: 6px; padding-right: 10px; }
 .invite-inline.failed { border: 0; background: var(--danger-soft); color: var(--danger); gap: 6px; padding-right: 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.invite-inline .invite-checking { display: inline-flex; align-items: center; gap: 5px; margin: 0 4px; font-size: 12px; color: var(--text-3); white-space: nowrap; flex-shrink: 0; } /* UPnP로 연 포트를 바깥에서 확인하는 중 */
 .invite-inline.failed:hover { filter: brightness(1.15); }
 .invite-help h3 { font-size: 14px; margin: 12px 0 6px; color: var(--text-2); }
 .invite-help h3:first-child { margin-top: 0; }

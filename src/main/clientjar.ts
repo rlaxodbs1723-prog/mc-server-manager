@@ -35,7 +35,9 @@ export function parseLenient(text: string): any {
 }
 
 // jar 안에서 원하는 파일들만 읽는다 (이름 -> 내용). jar 안에 든 jar는 Buffer로 넘긴다
-export function readEntries(jar: string | Buffer, want: (name: string) => boolean): Promise<Map<string, Buffer>> {
+// maxBytes보다 큰 파일은 건너뛴다. 안에 든 jar까지 읽을 때는 더 크게 줘야 한다
+// (ServerReplay 안의 arcade-replay가 약 10MB라 2MB 제한에 걸려 "없다"고 잘못 뜨던 문제)
+export function readEntries(jar: string | Buffer, want: (name: string) => boolean, maxBytes = 2_000_000): Promise<Map<string, Buffer>> {
   return new Promise((resolve) => {
     const out = new Map<string, Buffer>()
     const open = (cb: (err: Error | null, zip?: yauzl.ZipFile) => void): void =>
@@ -49,7 +51,7 @@ export function readEntries(jar: string | Buffer, want: (name: string) => boolea
       zip.on('error', done)
       zip.on('end', done)
       zip.on('entry', (entry: yauzl.Entry) => {
-        if (!want(entry.fileName) || entry.uncompressedSize > 2_000_000) return zip.readEntry()
+        if (!want(entry.fileName) || entry.uncompressedSize > maxBytes) return zip.readEntry()
         zip.openReadStream(entry, (e, stream) => {
           if (e || !stream) return zip.readEntry()
           const parts: Buffer[] = []

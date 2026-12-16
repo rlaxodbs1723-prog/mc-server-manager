@@ -4,7 +4,7 @@ import { useLeaveAnimation } from './leave'
 import { PAPER_FIELDS, type CrossplayInfo, type PaperField, type ServerAutomation, type ServerSettings, type Software } from '../../shared-types'
 import { DiscordRows } from './DiscordHook'
 import Select from './Select'
-import { Confirm, Loading, Modal, useToast } from './ui'
+import { Confirm, Loading, useToast } from './ui'
 import VersionSection, { versionLabel, type PickedVersion } from './VersionSection'
 import { useTasks } from './tasks'
 import { cleanError } from './util'
@@ -216,6 +216,10 @@ export default function SettingsDialog({ folderPath, serverOn, mcVersion, softwa
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  // "앱을 켜면 켜기" 서버끼리 포트가 같으면 막지 않고 알려만 준다 (나중에 켜지는 서버는 이번에만 빈 포트로 켜진다)
+  const myPort = Number(props['server-port'] || 25565)
+  const autoClash = settings ? settings.otherAutoStart.filter((o) => o.port === myPort).map((o) => o.name) : []
+
   const set = (key: string, value: string) =>
     setEdits((e) => {
       const next = { ...e, [key]: value }
@@ -227,17 +231,6 @@ export default function SettingsDialog({ folderPath, serverOn, mcVersion, softwa
   async function save(confirmed = false) {
     if (picked && !picked.ready) return toast('버전 정보를 아직 불러오고 있어요', 'error')
     if (picked?.downgrade && !confirmed) return setAskDowngrade(true)
-    // 포트를 바꿔서 "앱을 켜면 켜기" 서버끼리 포트가 겹치게 되면 저장하지 않는다
-    if (settings && (autoEdit.autoStart ?? settings.automation.autoStart)) {
-      const port = Number(props['server-port'] || 25565)
-      const clash = settings.otherAutoStart.filter((o) => o.port === port).map((o) => o.name)
-      if (clash.length) {
-        setTab('접속')
-        setFocusKey('server-port')
-        setTimeout(() => setFocusKey(null), 2000)
-        return toast(`${clash.join(', ')} 서버와 서버 포트(${port})가 겹쳐요. 서버 포트를 바꾸거나 "앱을 켜면 이 서버도 켜기"를 꺼 주세요.`, 'error')
-      }
-    }
     setSaving(true)
     try {
       if (propsDirty) {
@@ -402,13 +395,13 @@ export default function SettingsDialog({ folderPath, serverOn, mcVersion, softwa
         )}
         {tab === '자동' && (
           <AutomationRows
-            port={Number(props['server-port'] || 25565)}
+            port={myPort}
             onGoPort={() => {
               setTab('접속')
               setFocusKey('server-port')
               setTimeout(() => setFocusKey(null), 2000)
             }}
-            portClash={settings.otherAutoStart.filter((o) => o.port === Number(props['server-port'] || 25565)).map((o) => o.name)}
+            portClash={autoClash}
             value={{ ...settings.automation, ...autoEdit }}
             changed={autoEdit}
             onChange={(patch) =>
@@ -714,44 +707,28 @@ const EMPTY_STOP = [
   { value: '180', label: '3시간' }
 ]
 
-// portClash: "앱을 켜면 켜기"를 켠 다른 서버 중 이 서버와 포트가 같은 것 (있으면 켜지 않고 알려 준다)
+// portClash: "앱을 켜면 켜기"를 켠 다른 서버 중 이 서버와 포트가 같은 것 (막지 않고 알려만 준다)
 function AutomationRows({ value: a, changed, port, portClash, onGoPort, onChange }: { value: ServerAutomation; changed: Partial<ServerAutomation>; port: number; portClash: string[]; onGoPort: () => void; onChange: (p: Partial<ServerAutomation>) => void }) {
-  const [clash, setClash] = useState(false)
   return (
     <>
-      {clash && (
-        <Modal onClose={() => setClash(false)}>
-          <h2>포트가 겹쳐서 켤 수 없어요</h2>
-          <p className="body">
-            앱을 켤 때 같이 켜지는 {portClash.join(', ')} 서버가 이 서버와 같은 서버 포트({port})를 써요. 같은 포트로는 한 서버만 켜질 수 있어요. 이 서버의 서버 포트를 바꾼 뒤 다시 켜 주세요 (예: {port + 1}).
-          </p>
-          <div className="actions">
-            <button className="btn" onClick={() => setClash(false)}>
-              닫기
-            </button>
-            <button
-              className="btn primary"
-              autoFocus
-              onClick={() => {
-                setClash(false)
-                onGoPort()
-              }}
-            >
-              서버 포트 바꾸러 가기
-            </button>
-          </div>
-        </Modal>
-      )}
       <div className={`setting-row ${'autoStart' in changed ? 'changed' : ''}`}>
         <div className="setting-text">
           <div className="setting-label">앱을 켜면 이 서버도 켜기</div>
-          <div className="setting-desc">앱 설정의 "윈도우를 켤 때 앱도 켜기"와 같이 쓰면 컴퓨터만 켜도 서버가 열려요. 여러 서버를 켜 두면 서버 목록 순서대로 하나씩 켜고, 포트가 겹치거나 메모리가 모자란 서버는 건너뛰어요.</div>
+          <div className="setting-desc">앱 설정의 "윈도우를 켤 때 앱도 켜기"와 같이 쓰면 컴퓨터만 켜도 서버가 열려요. 여러 서버를 켜 두면 서버 목록 순서대로 하나씩 켜고, 메모리가 모자란 서버는 건너뛰어요.</div>
+          {a.autoStart && portClash.length > 0 && (
+            <div className="setting-desc warn">
+              {`${portClash.join(', ')} 서버도 같은 서버 포트(${port})로 같이 켜져요. 나중에 켜지는 서버는 이번에만 빈 포트로 켜져서 접속 주소가 바뀌어요. 늘 같은 주소를 쓰려면 서버 포트를 바꿔 주세요.`}{' '}
+              <a href="#" onClick={(e) => (e.preventDefault(), onGoPort())}>
+                서버 포트 바꾸러 가기
+              </a>
+            </div>
+          )}
         </div>
         <label className="switch">
           <input
             type="checkbox"
             checked={a.autoStart}
-            onChange={(e) => (e.target.checked && portClash.length ? setClash(true) : onChange({ autoStart: e.target.checked }))}
+            onChange={(e) => onChange({ autoStart: e.target.checked })}
           />
           <span />
         </label>
