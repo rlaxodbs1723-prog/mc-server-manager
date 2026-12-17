@@ -134,6 +134,12 @@ export async function usage(token) {
     const slug = h.path === 'download' ? 'direct' : h.path.slice('download-'.length)
     dlClicks[slug] = (dlClicks[slug] ?? 0) + h.count
   }
+  // 유입 경로: 이름이 있는 것(네이버·구글 등)을 이름별로 모으고, 나머지는 사이트 방문 전체에서 뺀 "직접·알 수 없음"으로 둔다
+  // (toprefs에는 앱이 보낸 신호도 섞여 있어서, 이름 없는 항목을 그대로 직접 방문으로 세면 크게 부풀어 오른다)
+  const named = (refs.stats ?? []).filter((r) => r.name && !/cubepanel\.(kr|netlify)/.test(r.name)).map((r) => [r.name, r.count ?? 0])
+  const refSlugs = groupRefSlugs(named)
+  const siteTotal = site.reduce((n, h) => n + (h.count ?? 0), 0)
+  refSlugs.direct = Math.max(0, siteTotal - named.reduce((n, r) => n + r[1], 0))
   return {
     daily,
     verDaily,
@@ -145,7 +151,7 @@ export async function usage(token) {
     healthCrash: group('app-crash-'),
     errRows: group('app-err-'),
     cfgRows: group('app-cfg-'),
-    refSlugs: groupRefSlugs(refs.stats ?? []),
+    refSlugs: refSlugs, // 방문 경로 이름별 횟수 (아래에서 계산)
     dlClicks,
     startsToday: sum(today.filter((h) => h.path.startsWith('app-')), 'app-start-'),
     opensToday: sum(today.filter((h) => h.path.startsWith('app-')), 'app-open'),

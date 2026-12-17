@@ -64,9 +64,12 @@ export function adoption(verDaily) {
   const latest = vers[vers.length - 1]
   const first = days.find((d) => (verDaily[latest][d] ?? 0) > 0)
   const share = (d) => (total(d) > 0 ? (verDaily[latest][d] ?? 0) / total(d) : 0)
+  // 출시 첫날처럼 앱을 켠 횟수가 적은 날은 비율이 들쭉날쭉해서 빼고, 평소 하루 규모의 30% 이상인 날부터 본다
+  const sorted = days.map(total).sort((a, b) => a - b)
+  const minTotal = Math.max(5, Math.round((sorted[Math.floor(sorted.length / 2)] ?? 0) * 0.3))
   const reach = (p) => {
     if (!first) return null
-    const d = days.find((x) => x >= first && total(x) >= 3 && share(x) >= p)
+    const d = days.find((x) => x >= first && total(x) >= minTotal && share(x) >= p)
     return d ? Math.round((dayMs(d) - dayMs(first)) / DAY) : null
   }
   const last7 = days.slice(-7)
