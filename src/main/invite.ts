@@ -13,6 +13,7 @@ import { domainProblem, refreshDomain, setDomainOffline } from './domain'
 import { originalPort } from './tempport'
 import { track, trackOnce } from './usage'
 import { closeAllTunnels, closeTunnel, linkTunnel, markTunnelUsed, onTunnelHealth, openTunnel, tunnelLinked, wasTunnelUsed } from './tunnel'
+import { closeAllRelays, closeRelay, killLeftoverRelays, markRelayUsed, onRelayHealth, openRelay, relayEnabled, RelayError, wasRelayUsed, type RelayKind } from './relay'
 
 const status = new Map<string, InviteStatus>() // 서버 폴더 -> 초대 상태
 const openedPorts = new Map<string, number>() // 서버 폴더 -> 열어 둔 포트
@@ -53,7 +54,16 @@ function voicechatPort(folderPath: string, serverPort: number): number[] {
 // 보이스챗 포트용 UDP 터널을 만들고, 모드 설정의 voice_host를 그 터널 주소로 맞춘다 (모드는 켤 때 설정을 읽어서 켜기 전에 해야 한다).
 // 터널을 안 쓰게 되면 예전에 넣은 터널 주소(voice_host)를 지운다. 사용자가 직접 넣은 다른 주소는 건드리지 않는다
 const VOICE_FILES = ['config/voicechat/voicechat-server.properties', 'plugins/voicechat/voicechat-server.properties']
-const isTunnelHost = (v: string): boolean => /\.(ply\.gg|playit\.gg|joinmc\.link)(:\d+)?$/i.test(v)
+const isTunnelHost = (v: string): boolean => /\.(ply\.gg|playit\.gg|joinmc\.link)(:\d+)?$/i.test(v) || /^relay\.cubepanel\.kr(:\d+)?$/i.test(v)
+
+// 자체 중계로 열 포트들: 자바(TCP), 보이스챗(UDP), Geyser(UDP)
+function relayLocals(folderPath: string, port: number): Partial<Record<RelayKind, number>> {
+  const out: Partial<Record<RelayKind, number>> = { java: port }
+  const voice = voicechatPort(folderPath, port)[0]
+  if (voice) out.voice = voice
+  if (crossplayOn(folderPath)) out.geyser = crossplayPort(folderPath)
+  return out
+}
 function setVoiceHost(folderPath: string, host: string | null): void {
   for (const rel of VOICE_FILES) {
     const file = path.join(folderPath, rel)
@@ -90,6 +100,16 @@ function voiceHostIsTunnel(folderPath: string): boolean {
 }
 export async function prepareVoiceTunnel(folderPath: string): Promise<void> {
   try {
+    // 지난번에 자체 중계로 열었던 서버: 보이스챗 포트도 중계로 미리 열고 음성 주소를 맞춘다 (자바·Geyser 포트도 같이 열려서 서버가 켜질 때 그대로 이어 쓴다)
+    if (!isBedrockFolder(folderPath) && relayEnabled() && wasRelayUsed(folderPath)) {
+      const locals = relayLocals(folderPath, serverPort(folderPath))
+      if (locals.voice) {
+        const r = await Promise.race([openRelay(folderPath, locals).catch(() => null), new Promise<null>((res) => setTimeout(() => res(null), 20_000))])
+        setVoiceHost(folderPath, r?.ports.voice ? `${r.host}:${r.ports.voice}` : null)
+        console.log(`[voice] relay ${locals.voice}: ${r?.ports.voice ?? 'failed'}`)
+        return
+      }
+    }
     const port = !isBedrockFolder(folderPath) && tunnelLinked() && wasTunnelUsed(folderPath) ? voicechatPort(folderPath, serverPort(folderPath))[0] : undefined
     if (!port) return setVoiceHost(folderPath, null)
     const address = await Promise.race([openTunnel(folderPath, port, 'voice'), new Promise<null>((r) => setTimeout(() => r(null), 20_000))])
@@ -147,6 +167,9 @@ async function open(folderPath: string, name: string): Promise<void> {
   if (!result.ok) {
     // 자동으로 못 열었어도 공유기에서 직접 포트를 열어 둔 사람이면 밖에서 접속된다. 확인되면 그 IP로 연다 (공유기가 두 겹이면 소용없다)
     // 확인은 서버가 켜질 때까지 기다려야 해서, 터널을 연결해 둔 사람은 기다리지 않고 바로 터널로 연다
+    // 자체 중계를 켜 둔 사람은 직접 연 포트 확인(서버가 다 켜질 때까지 기다린다)을 기다리지 않고 바로 중계로 연다. 나중에 직접 연 포트가 확인되면 그쪽으로 갈아탄다
+    if (relayEnabled() && !bedrock && (await openViaRelay(folderPath, port, lan, seq, result.reason !== 'double-nat'))) return
+    if (status.get(folderPath)?.state !== 'opening') return
     const useTunnelNow = tunnelLinked() && !bedrock // 배드락(새 방식)은 터널로 열 수 없다
     const manualIp = result.reason === 'double-nat' || useTunnelNow ? null : await manualAddress(folderPath, port, bedrock)
     if (status.get(folderPath)?.state !== 'opening') return
@@ -154,6 +177,8 @@ async function open(folderPath: string, name: string): Promise<void> {
       track('net-manual') // 공유기에서 직접 열어 둔 포트로 밖에서 접속됨
       trackOnce('reach')
       markTunnelUsed(folderPath, false)
+      markRelayUsed(folderPath, false)
+      closeRelay(folderPath)
       set(folderPath, { state: 'open', address: withPort(manualIp, port, bedrock), lan, port })
       void refreshDomain(folderPath).then((host) => setInviteDomain(folderPath, host ? domainAddress(host, port, bedrock) : undefined))
       return
@@ -190,20 +215,22 @@ async function open(folderPath: string, name: string): Promise<void> {
   )
   if (!result.externalIp) {
     const message = '포트는 열었지만 외부 주소를 알아내지 못했어요.'
-    if (!(tunnelLinked() && !bedrock)) track('net-fail-noip')
-    // 주소를 모르면 열어 둔 포트는 쓸 수 없으니 닫고, 터널이 연결돼 있으면 터널로 연다
-    if (tunnelLinked() && !bedrock) {
+    if (!((relayEnabled() || tunnelLinked()) && !bedrock)) track('net-fail-noip')
+    // 주소를 모르면 열어 둔 포트는 쓸 수 없으니 닫고, 자체 중계나 터널이 있으면 그쪽으로 연다
+    if ((relayEnabled() || tunnelLinked()) && !bedrock) {
       clearInterval(renewTimers.get(folderPath))
       renewTimers.delete(folderPath)
       openedPorts.delete(folderPath)
       closePort(port, proto).catch(() => {})
       for (const p of openedUdp.get(folderPath) ?? []) closePort(p, 'UDP').catch(() => {})
       openedUdp.delete(folderPath)
-      return openViaTunnel(folderPath, port, lan, message)
+      return fallback(folderPath, port, lan, message, seq)
     }
     return set(folderPath, { state: 'failed', message, lan, port })
   }
   markTunnelUsed(folderPath, false)
+  markRelayUsed(folderPath, false)
+  closeRelay(folderPath) // 지난번에 미리 열어 둔 중계는 이번엔 필요 없다 (공유기가 열어 줬다)
   // 공유기가 포트를 열어 줬다고 해도 윈도우 방화벽이나 통신사가 막으면 밖에서 못 들어온다. 서버가 다 켜지면 바깥에서 한 번 확인한다 (그동안 "확인 중" 표시)
   track('net-upnp') // 공유기가 자동으로 포트를 열어 줬다 (밖에서 정말 되는지는 아래 확인에서 net-reach / net-blocked)
   set(folderPath, { state: 'open', address: withPort(result.externalIp, port, bedrock), lan, port, ...(udpFailed.length && { udpFailed }), checking: true })
@@ -273,7 +300,7 @@ function markUnreachable(folderPath: string, invite: Extract<InviteStatus, { sta
   const message = unreachableMessage(folderPath, !!invite.tunnel, bedrock)
   if (!invite.tunnel) {
     const port = serverPort(folderPath)
-    if (tunnelLinked() && !bedrock) void openViaTunnel(folderPath, port, invite.lan, message)
+    if ((relayEnabled() || tunnelLinked()) && !bedrock) void fallback(folderPath, port, invite.lan, message, openSeq.get(folderPath) ?? 0)
     else set(folderPath, { state: 'failed', message, lan: invite.lan, port })
   }
   return message
@@ -281,12 +308,12 @@ function markUnreachable(folderPath: string, invite: Extract<InviteStatus, { sta
 
 // 직접 연 포트 확인: 내 공인 IP를 알아내고, 서버가 켜지면 바깥 인터넷에서 그 주소로 접속되는지 본다. 접속되면 IP, 아니면 null
 const MANUAL_WAIT_MS = 3 * 60 * 1000
-async function manualAddress(folderPath: string, port: number, bedrock: boolean): Promise<string | null> {
+async function manualAddress(folderPath: string, port: number, bedrock: boolean, waiting: () => boolean = () => status.get(folderPath)?.state === 'opening'): Promise<string | null> {
   const ip = await publicIpFromWeb()
   if (!ip || isPrivate(ip)) return null
   const deadline = Date.now() + MANUAL_WAIT_MS
   while (getState(folderPath) !== 'running') {
-    if (status.get(folderPath)?.state !== 'opening' || Date.now() > deadline) return null
+    if (!waiting() || Date.now() > deadline) return null
     await new Promise((resolve) => setTimeout(resolve, 2000))
   }
   const open = bedrock ? await tcpOpenFromOutside(ip, port).catch(() => false) : await mcstatusOnline(withPort(ip, port, false), false).catch(() => false)
@@ -383,6 +410,95 @@ async function openViaTunnel(folderPath: string, port: number, lan: string[], up
   }
 }
 
+// 자체 중계로 연다. 열렸으면 true (서버가 그사이 꺼졌어도 true: 더 할 일이 없다), 못 열었으면 false
+async function openViaRelay(folderPath: string, port: number, lan: string[], seq: number, upgrade = true): Promise<boolean> {
+  try {
+    const { host, ports } = await openRelay(folderPath, relayLocals(folderPath, port))
+    if (openSeq.get(folderPath) !== seq || status.get(folderPath)?.state !== 'opening') {
+      closeRelay(folderPath) // 그사이 서버가 꺼졌거나 다시 열렸다
+      return true
+    }
+    const address = `${host}:${ports.java}`
+    set(folderPath, { state: 'open', address, lan, port, tunnel: true, relay: true, checking: true })
+    track('net-relay')
+    markRelayUsed(folderPath, true)
+    markTunnelUsed(folderPath, false)
+    if (voicechatPort(folderPath, port).length && !voiceHostIsTunnel(folderPath)) appLog(folderPath, '[앱] 보이스챗은 서버를 한 번 껐다 켜면 중계로 이어져요.')
+    void refreshDomain(folderPath, address).then((h) => setInviteDomain(folderPath, h ?? undefined))
+    void verifyRelay(folderPath, address, port, lan, seq)
+    if (upgrade) void upgradeFromRelay(folderPath, port, lan, seq)
+    return true
+  } catch (e) {
+    closeRelay(folderPath)
+    const code = e instanceof RelayError ? e.code : 'error'
+    track(`net-relay-fail-${code}`)
+    console.log(`[relay] failed: ${(e as Error).message}`)
+    return false
+  }
+}
+
+// 자체 중계 → 안 되면 playit 터널 → 안 되면 실패 표시
+async function fallback(folderPath: string, port: number, lan: string[], message: string, seq: number): Promise<void> {
+  set(folderPath, { state: 'opening', lan })
+  if (relayEnabled() && (await openViaRelay(folderPath, port, lan, seq))) return
+  if (tunnelLinked()) return openViaTunnel(folderPath, port, lan, message)
+  if (status.get(folderPath)?.state === 'opening') set(folderPath, { state: 'failed', message, lan, port })
+}
+
+// 중계로 연 뒤, 서버가 다 켜지면 밖에서 정말 접속되는지 한 번 확인한다. 안 되면 playit(연결해 둔 사람)으로 넘기거나 실패로 알린다. 확인 서비스에 못 닿으면 그대로 둔다
+async function verifyRelay(folderPath: string, address: string, port: number, lan: string[], seq: number): Promise<void> {
+  const still = (): boolean => openSeq.get(folderPath) === seq && getInvite(folderPath).state === 'open' && !!(getInvite(folderPath) as { relay?: boolean }).relay
+  const done = (): void => {
+    const cur = getInvite(folderPath)
+    if (!still() || cur.state !== 'open' || !cur.checking) return
+    const { checking: _c, ...rest } = cur
+    void _c
+    set(folderPath, rest)
+  }
+  const deadline = Date.now() + VERIFY_WAIT_MS
+  while (getState(folderPath) !== 'running') {
+    if (!still() || getState(folderPath) === 'stopped') return
+    if (Date.now() > deadline) return done()
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+  }
+  let reachable: boolean
+  try {
+    reachable = await mcstatusOnline(address, false)
+    if (!reachable && still()) {
+      await new Promise((resolve) => setTimeout(resolve, 10_000))
+      if (!still()) return
+      reachable = await mcstatusOnline(address, false)
+    }
+  } catch {
+    return done()
+  }
+  if (!still()) return
+  console.log(`[invite] relay outside check ${address}: ${reachable ? 'reachable' : 'blocked'}`)
+  track(reachable ? 'net-relay-reach' : 'net-relay-blocked')
+  if (reachable) {
+    trackOnce('reach')
+    appLog(folderPath, '[앱] 자체 중계로 밖에서도 접속되는 것을 확인했어요.')
+    return done()
+  }
+  const message = '자체 중계 서버로 연결했는데 밖에서 접속되지 않아요.'
+  closeRelay(folderPath)
+  markRelayUsed(folderPath, false)
+  if (tunnelLinked()) void openViaTunnel(folderPath, port, lan, message)
+  else set(folderPath, { state: 'failed', message, lan, port })
+}
+
+// 중계로 먼저 열었어도, 서버를 켠 직후(몇 분 안에) 직접 연 포트가 밖에서 접속되는 게 확인되면 그쪽이 더 빠르고 중계 비용도 안 들어서 갈아탄다
+async function upgradeFromRelay(folderPath: string, port: number, lan: string[], seq: number): Promise<void> {
+  const isRelay = (): boolean => openSeq.get(folderPath) === seq && !!(getInvite(folderPath) as { relay?: boolean }).relay
+  const ip = await manualAddress(folderPath, port, false, isRelay).catch(() => null)
+  if (!ip || !isRelay()) return
+  closeRelay(folderPath)
+  markRelayUsed(folderPath, false)
+  track('net-manual')
+  set(folderPath, { state: 'open', address: withPort(ip, port), lan, port })
+  void refreshDomain(folderPath).then((h) => setInviteDomain(folderPath, h ? domainAddress(h, port) : undefined))
+}
+
 // 빨간 표시 도움말의 "터널로 열기": 처음이면 브라우저에서 playit 승인을 받고, 터널로 연다
 export async function useTunnel(folderPath: string): Promise<void> {
   const invite = getInvite(folderPath)
@@ -405,6 +521,7 @@ async function close(folderPath: string): Promise<void> {
   domainBeats.delete(folderPath)
   void setDomainOffline(folderPath) // 서버가 꺼졌으니 이름 주소의 DNS 기록을 치운다 (이름은 남는다)
   closeTunnel(folderPath)
+  closeRelay(folderPath)
   upnpCause.delete(folderPath)
   clearInterval(renewTimers.get(folderPath))
   renewTimers.delete(folderPath)
@@ -421,6 +538,7 @@ async function close(folderPath: string): Promise<void> {
 // 앱을 닫을 때 남은 포트를 모두 닫는다
 export async function closeAllPorts(): Promise<void> {
   closeAllTunnels()
+  closeAllRelays()
   // 터널로 열린 서버는 openedPorts에 없으므로, 켜져 있던 서버 모두의 이름 주소 기록을 치운다
   const offline = [...status.keys()].map((f) => setDomainOffline(f))
   await Promise.all([...openedPorts.keys()].map(close).concat(offline))
@@ -445,6 +563,25 @@ export function recheckInvite(folderPath: string): void {
 
 export function initInvite(send: (e: ServerEvent) => void): void {
   emitEvent = send
+  killLeftoverRelays()
+  // 자체 중계가 끊기면: playit을 연결해 둔 자바 서버는 그쪽으로 넘기고, 아니면 끊겼다고만 알린다 (frpc가 스스로 다시 연결을 시도한다)
+  onRelayHealth((state, f) => {
+    if (state === 'up') {
+      appLog(f, '[앱] 자체 중계가 다시 연결됐어요. 친구들이 다시 들어올 수 있어요.')
+      return notify('중계가 다시 연결됐어요', '친구들이 다시 들어올 수 있어요.')
+    }
+    const cur = getInvite(f)
+    if (tunnelLinked() && !isBedrockFolder(f) && cur.state === 'open' && cur.relay) {
+      appLog(f, '[앱] 자체 중계가 끊겨서 playit 터널로 바꿔요. 접속 주소가 바뀔 수 있어요.')
+      track('net-relay-failover')
+      closeRelay(f)
+      markRelayUsed(f, false)
+      void openViaTunnel(f, cur.port, cur.lan, '자체 중계가 끊겼어요')
+      return
+    }
+    appLog(f, '[앱] 자체 중계 연결이 끊겼어요. 접속해 있던 친구들이 나가질 수 있어요. 다시 연결하는 중이에요…')
+    notify('중계 연결이 끊겼어요', '친구들이 나가질 수 있어요. 다시 연결을 시도하고 있어요.')
+  })
   // 터널 연결이 끊기면 접속자가 한꺼번에 나가므로 콘솔과 알림으로 알린다
   onTunnelHealth((state, folders) => {
     for (const f of folders) {

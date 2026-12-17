@@ -48,4 +48,6 @@ const share = spawnSync(process.execPath, [path.join(root, 'tests', 'share-room.
 const auth = spawnSync(process.execPath, [path.join(root, 'tests', 'share-auth.mjs')], { stdio: 'inherit' })
 // 통계 해석(relay/insights.mjs): 퍼센트·이상 징후·합치기 같은 계산
 const stats = spawnSync(process.execPath, [path.join(root, 'tests', 'stats.mjs')], { stdio: 'inherit' })
-process.exit(r.status || share.status || auth.status || stats.status || 0)
+// 자체 중계: 티켓·배정·한도·사용량 (frp 실행 파일이 필요한 통합 시험은 tests/relay-e2e.mjs를 따로 돌린다)
+const relay = spawnSync(process.execPath, [path.join(root, 'tests', 'relay.mjs')], { stdio: 'inherit' })
+process.exit(r.status || share.status || auth.status || stats.status || relay.status || 0)

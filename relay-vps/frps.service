@@ -1,0 +1,15 @@
+[Unit]
+Description=CubePanel relay (frps)
+After=network-online.target relay-agent.service
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/cubepanel-relay.env
+ExecStart=/opt/cubepanel-relay/frps -c /opt/cubepanel-relay/frps.toml
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

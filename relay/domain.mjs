@@ -167,7 +167,12 @@ export async function handleDomain(req, env, doFetch = fetch, now = Date.now(), 
   const port = body?.port == null ? DEFAULT_PORT : Number(body.port)
   const bedrock = body?.bedrock === true // 배드락 클라이언트는 SRV 기록을 읽지 못한다. 주소(A 기록)만 만들고 접속할 때 포트를 따로 적게 한다
   const target = body?.target == null ? '' : String(body.target).toLowerCase()
-  if (target && !TUNNEL_HOST_RE.test(target)) return json({ error: 'bad-request' }, 400)
+  // 자체 중계 서버(relay.cubepanel.kr)로 보내는 이름: 자바는 터널처럼 SRV, 배드락은 SRV를 못 읽어서 중계 서버 IP(RELAY_IP)로 A 기록을 만들고 포트는 접속자가 적는다
+  const relayHost = String(env.RELAY_HOST || 'relay.cubepanel.kr').toLowerCase()
+  const toRelay = target === relayHost
+  if (target && !toRelay && !TUNNEL_HOST_RE.test(target)) return json({ error: 'bad-request' }, 400)
+  const relayBedrock = toRelay && bedrock
+  if (relayBedrock && !/^(\d{1,3}\.){3}\d{1,3}$/.test(String(env.RELAY_IP ?? ''))) return json({ error: 'not-configured' }, 503)
   if (action !== 'claim' && action !== 'release' && action !== 'check' && action !== 'offline') return json({ error: 'bad-request' }, 400)
   if (!NAME_RE.test(name)) return json({ error: 'name' }, 400)
   if (RESERVED.has(name)) return json({ error: 'reserved' }, 400)
@@ -176,7 +181,7 @@ export async function handleDomain(req, env, doFetch = fetch, now = Date.now(), 
 
   const ip = req.headers.get('cf-connecting-ip') || ''
   const isV6 = ip.includes(':')
-  if (action === 'claim' && !target && !/^(\d{1,3}\.){3}\d{1,3}$/.test(ip) && !(isV6 && /^[0-9a-f:.]{2,45}$/i.test(ip))) return json({ error: 'ipv4' }, 400) // IPv4 또는 IPv6 주소만 연결한다 주소만 연결한다
+  if (action === 'claim' && (!target || relayBedrock) && !/^(\d{1,3}\.){3}\d{1,3}$/.test(ip) && !(isV6 && /^[0-9a-f:.]{2,45}$/i.test(ip))) return json({ error: 'ipv4' }, 400) // IPv4 또는 IPv6 주소만 연결한다 주소만 연결한다
 
   const tag = action === 'check' ? '' : await ownerTag(key)
   const host = `${name}.${base}`
@@ -309,7 +314,8 @@ export async function handleDomain(req, env, doFetch = fetch, now = Date.now(), 
     }
 
     const a = have.find((r) => r.type === 'A' || r.type === 'AAAA')
-    const addrType = isV6 ? 'AAAA' : 'A'
+    const addrIp = relayBedrock ? String(env.RELAY_IP) : ip // 배드락 중계는 이름이 중계 서버 IP를 가리킨다 (예약 개수는 아래에서 사용자 IP로 센다)
+  const addrType = isV6 && !relayBedrock ? 'AAAA' : 'A'
     const srv = have.find((r) => r.type === 'SRV')
     const wantSrv = !bedrock && !target && port !== DEFAULT_PORT
 
@@ -333,11 +339,11 @@ export async function handleDomain(req, env, doFetch = fetch, now = Date.now(), 
       if (a && a.type !== addrType) {
         // 인터넷 연결이 IPv4에서 IPv6로(또는 반대로) 바뀌었다: 주소 기록의 종류가 달라서 지우고 다시 만든다
         await cf('DELETE', `/${a.id}`)
-        await cf('POST', '', { type: addrType, name: host, content: ip, ttl: 60, proxied: false, comment: tag })
+        await cf('POST', '', { type: addrType, name: host, content: addrIp, ttl: 60, proxied: false, comment: tag })
       } else if (!a) {
         if (!(await hasRoom(wantSrv && !srv ? 2 : 1))) return json({ error: 'full' }, 200)
-        await cf('POST', '', { type: addrType, name: host, content: ip, ttl: 60, proxied: false, comment: tag })
-      } else if (a.content !== ip) await cf('PATCH', `/${a.id}`, { content: ip })
+        await cf('POST', '', { type: addrType, name: host, content: addrIp, ttl: 60, proxied: false, comment: tag })
+      } else if (a.content !== addrIp) await cf('PATCH', `/${a.id}`, { content: addrIp })
 
       if (wantSrv) {
         const data = { priority: 0, weight: 5, port, target: host }

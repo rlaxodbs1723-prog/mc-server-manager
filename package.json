@@ -5,6 +5,7 @@
   "main": "out/main/index.js",
   "private": true,
   "scripts": {
+    "relay:sync": "node -e \"require('fs').copyFileSync('relay/ticket.mjs','relay-vps/ticket.mjs')\"",
     "dev": "electron-vite dev",
     "start": "electron-vite dev",
     "build": "electron-vite build",

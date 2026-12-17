@@ -138,6 +138,7 @@ export interface ServerInfo {
   logKeepDays?: number // 며칠 지난 로그를 지울지 (없으면 30일, 0이면 지우지 않음)
   domain?: DomainInfo // 이름 주소(이름.cubepanel.kr)를 만들었으면 그 이름과 주인 열쇠
   domainPending?: DomainInfo // 이름 주소를 만들려고 보낸 열쇠 (답을 못 받아도 중계 서버엔 만들어졌을 수 있어서, 같은 이름을 다시 할 때 같은 열쇠를 쓴다)
+  relayKey?: string // 자체 중계(relay.ts)용 무작위 열쇠. 중계 서버에는 해시만 쓰인다
   domainWish?: string // 서버를 만들 때 정한 이름인데 주소를 못 만들었으면 (서버를 켤 때 다시 시도한다)
   // 서버 공유 중이면 중계 서버의 방 번호와 방장 열쇠, 친구(기기)별 권한, 아직 안 쓴 초대 코드(해시)별 권한
   share?: { room: string; key: string; perms?: Record<string, SharePerm[]>; notify?: Record<string, boolean>; invitePerms?: Record<string, { perms: SharePerm[]; exp: number }> }
@@ -224,7 +225,7 @@ export type ServerState = 'stopped' | 'starting' | 'running' | 'stopping'
 export type InviteStatus =
   | { state: 'off' }
   | { state: 'opening'; lan: string[] }
-  | { state: 'open'; address: string; lan: string[]; port: number; tunnel?: boolean; domain?: string; domainError?: string; udpFailed?: number[]; checking?: boolean; movedFrom?: number } // movedFrom: 같은 포트의 다른 서버가 켜져 있어서 이번에만 다른 포트(port)로 켰을 때 원래 포트 // checking: 공유기 포트는 열었고, 서버가 다 켜지면 바깥에서 정말 접속되는지 확인하는 중 // udpFailed: 공유기가 열어 주지 않은 음성(보이스챗) UDP 포트 // tunnel: playit 터널 주소 / port: 이 컴퓨터에서 서버가 쓰는 포트 / domain: 이름 주소(이름.cubepanel.kr) / domainError: 이름 주소를 만들어 뒀는데 갱신하지 못한 이유
+  | { state: 'open'; address: string; lan: string[]; port: number; tunnel?: boolean; domain?: string; domainError?: string; udpFailed?: number[]; checking?: boolean; movedFrom?: number; relay?: boolean } // relay: 자체 중계(relay.ts)로 열었다 (tunnel도 함께 true) // movedFrom: 같은 포트의 다른 서버가 켜져 있어서 이번에만 다른 포트(port)로 켰을 때 원래 포트 // checking: 공유기 포트는 열었고, 서버가 다 켜지면 바깥에서 정말 접속되는지 확인하는 중 // udpFailed: 공유기가 열어 주지 않은 음성(보이스챗) UDP 포트 // tunnel: playit 터널 주소 / port: 이 컴퓨터에서 서버가 쓰는 포트 / domain: 이름 주소(이름.cubepanel.kr) / domainError: 이름 주소를 만들어 뒀는데 갱신하지 못한 이유
   | { state: 'failed'; message: string; lan: string[]; port: number }
 
 export type ServerEvent =
@@ -391,6 +392,7 @@ export interface AppSettings {
   notifications: boolean // 윈도우 알림
   usageStats: boolean // 익명 사용 통계 보내기 (앱을 켠 횟수 등, 개인 정보 없음)
   language: 'ko' | 'en' | 'zh' // 앱 언어 (처음에는 윈도우 언어를 따른다)
+  relayEnabled: boolean // 자체 중계 서버 사용 (시범 기간이라 기본은 꺼짐): 공유기로 못 열 때 playit보다 먼저 우리 중계로 연다
   backupFolder: string // 백업을 저장할 폴더 ('' 이면 기본 위치). 바꿀 때는 changeBackupFolder로 (기존 백업도 같이 옮긴다)
 }
 export interface AppInfo {

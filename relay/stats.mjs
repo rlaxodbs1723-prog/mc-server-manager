@@ -1,4 +1,5 @@
 // 통계 모으기: 내 컴퓨터 통계 앱(build-tools/stats-app.mjs)과 클라우드 /stats가 같이 쓴다. 열쇠·토큰은 인자로 받는다 (저장소에는 넣지 않는다)
+import { d1RelayStore } from './relay.mjs'
 import { adoption, cfgFromRows, conversion, detectAnomalies, funnel, groupRefSlugs, healthAlerts, healthByVersion, insightSentences, mergeDaily, netFromRows, netSummary, refSlug, toSeries, weekOverWeek, weekly } from './insights.mjs'
 
 const REPO = 'rlaxodbs1723-prog/mc-server-manager'
@@ -218,6 +219,14 @@ export async function handleStatsData(req, env) {
     // 기록 파일이 깨졌으면 지금 받은 것만 쓴다
   }
   const out = { at: new Date().toISOString(), downloads: pick(d), accounts: pick(a), usage: usageData, servers: pick(o) }
+  // 자체 중계 사용량(서울 서버 에이전트가 5분마다 보낸다): 날짜별 합계, 서버별 상위(해시 표시), 지금 배정된 수
+  if (env.DB) {
+    try {
+      out.relay = await d1RelayStore(env.DB).usageSummary(new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10))
+    } catch (e) {
+      out.relay = { error: String(e?.message ?? e) }
+    }
+  }
   if (!usageData.error) out.insights = buildInsights(usageData, stored.series ?? {}, out.at.slice(0, 10))
   return Response.json(out, { headers: { 'Cache-Control': 'no-store' } })
 }

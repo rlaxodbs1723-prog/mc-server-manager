@@ -1,0 +1,15 @@
+[Unit]
+Description=CubePanel relay agent (ticket check + usage report)
+After=network-online.target
+
+[Service]
+EnvironmentFile=/etc/cubepanel-relay.env
+WorkingDirectory=/opt/cubepanel-relay
+Environment=RELAY_STATE=/opt/cubepanel-relay/agent-state.json
+ExecStart=/usr/bin/node /opt/cubepanel-relay/agent.mjs
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

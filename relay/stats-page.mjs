@@ -315,7 +315,33 @@ function render(d) {
     for (const r of I.conversion) site += '<tr><td>' + esc(r.label) + '</td><td class="n">' + fmt(r.visits) + '</td><td class="n">' + fmt(r.clicks) + '</td><td class="n">' + (r.rate == null ? '-' : pc(r.rate)) + '</td></tr>'
     site += '</table>' + small('방문은 유입 경로 상위 20곳 기준이고, 버튼 클릭은 사이트 첫 화면의 큰 다운로드 버튼이에요. 경로 표시를 넣기 전에는 "직접·알 수 없음"에 모여요.') + '</div>'
   }
-  const tabs = [['sum', '요약', sum], ['net', '접속·품질', net], ['usr', '사용자', usr], ['ver', '버전', ver], ['cmp', '비교·추이', cmp], ['use', '앱 사용', use], ['site', '사이트', site], ['dl', '다운로드·가입', dl]]
+  // 자체 중계: 데이터 양과 한 달 비용 예측 (서울 서버 요금표 기준: 월 600GB 포함, 넘으면 GB당 약 77원)
+  let rly = ''
+  const R = d.relay
+  if (!R) rly = '<div class="card"><p style="margin:0;color:var(--t3);font-size:13.5px">중계 자료가 없어요 (D1 연결이 없는 화면이에요).</p></div>'
+  else if (R.error) rly = '<div class="card"><p style="margin:0;color:#f87171;font-size:13.5px">중계 자료를 못 불러왔어요: ' + esc(R.error) + '</p></div>'
+  else {
+    const FREE_GB = 600, WON_PER_GB = 77, BASE_WON = 6105
+    const gb = (x) => x / 1e9
+    const today = new Date(d.at).toISOString().slice(0, 10)
+    const full = R.days.filter((x) => x.day < today) // 오늘은 아직 덜 모인 값이라 빼고 계산한다
+    const last7 = full.slice(-7)
+    const avg = last7.length ? last7.reduce((n, x) => n + x.up + x.down, 0) / last7.length : 0
+    const month = gb(avg * 30)
+    const over = Math.max(0, month - FREE_GB)
+    let t = '<div class="tiles">'
+    t += tile('지금 중계를 배정받은 서버', fmt(R.leases.owners), fmt(R.leases.ports) + '개 포트', true)
+    t += tile('최근 30일 나간 데이터', (gb(R.days.reduce((n, x) => n + x.up + x.down, 0))).toFixed(1) + 'GB', R.days.length + '일치 기록')
+    t += tile('하루 평균 (최근 ' + last7.length + '일)', last7.length ? (gb(avg)).toFixed(2) + 'GB' : '-', last7.length < 3 ? '자료가 더 필요해요' : '')
+    t += tile('한 달 예상 요금', last7.length >= 3 ? fmt(Math.round(BASE_WON + over * WON_PER_GB)) + '원' : '-', last7.length >= 3 ? '한 달 약 ' + month.toFixed(0) + 'GB · 포함 ' + FREE_GB + 'GB' + (over ? ' · 초과 ' + over.toFixed(0) + 'GB' : '') : '3일 이상 쌓이면 계산해요')
+    t += '</div>'
+    t += '<div class="row2"><div><h2>날짜별 데이터 (MB)</h2><div class="card">' + bars(R.days.map((x) => [x.day, Math.round((x.up + x.down) / 1e6)]), 'var(--violet)') + small('접속자↔내 컴퓨터 양쪽 방향을 합친 양이에요. 서버에서 나가는 양(요금 기준)은 이 합계에 가까워요.') + '</div></div>'
+    t += '<div><h2>쓰는 서버 수 (날짜별)</h2><div class="card">' + bars(R.days.map((x) => [x.day, x.owners]), 'var(--green)') + '</div></div></div>'
+    t += '<h2>가장 많이 쓴 서버 (30일, 누구인지는 알 수 없는 표식)</h2><div class="card">' + list(R.top.map((x) => [x.owner.slice(0, 6), Math.round(x.bytes / 1e6)]), 'var(--violet)', '아직 기록이 없어요.') + small('MB 단위예요. 한 서버가 혼자 많이 쓰는지 볼 때 써요.') + '</div>'
+    t += small('예상 요금은 이 서버 요금표 기준 가정이에요 (월 ' + FREE_GB + 'GB 포함, 초과 GB당 ' + WON_PER_GB + '원, 기본 ' + fmt(BASE_WON) + '원). 하루 평균이 흔들리면 크게 달라질 수 있어요.')
+    rly = t
+  }
+  const tabs = [['sum', '요약', sum], ['net', '접속·품질', net], ['rly', '중계', rly], ['usr', '사용자', usr], ['ver', '버전', ver], ['cmp', '비교·추이', cmp], ['use', '앱 사용', use], ['site', '사이트', site], ['dl', '다운로드·가입', dl]]
   $('#app').innerHTML = '<div class="tabs">' + tabs.map((t) => '<button data-tab="' + t[0] + '"' + (TAB === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join('') + '</div>' + tabs.map((t) => pane(t[0], t[2])).join('')
 }
 document.addEventListener('click', (e) => {

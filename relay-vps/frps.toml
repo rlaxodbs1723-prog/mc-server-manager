@@ -1,0 +1,19 @@
+# frps 설정 (서울 서버). 접속 허용은 전부 티켓으로 한다: auth.token은 없고, 플러그인(agent.mjs)이 티켓을 검사한다.
+bindPort = 7000
+allowPorts = [{ start = 30000, end = 39999 }]
+
+# 사용량 측정용 대시보드: 이 서버 안에서만 열린다 (에이전트가 읽는다)
+webServer.addr = "127.0.0.1"
+webServer.port = 7500
+webServer.user = "admin"
+webServer.password = "{{ .Envs.FRPS_DASH_PASS }}"
+
+[[httpPlugins]]
+name = "ticket"
+addr = "127.0.0.1:7100"
+path = "/h"
+ops = ["Login", "NewProxy"]
+
+log.to = "/var/log/frps.log"
+log.level = "warn" # info로 두면 접속자 IP와 호스트 컴퓨터 이름이 기록에 남는다. 개인 정보라 warn으로 둔다
+log.maxDays = 3

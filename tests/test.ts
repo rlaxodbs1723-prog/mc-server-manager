@@ -577,6 +577,26 @@ async function domainChecks(): Promise<void> {
     const rel = await call(cf, { action: 'release', name: 'myserver', key: K1 })
     expect(rel.status === 200 && cf.records.length === 0, '주인이 지우지 못했어요')
   })
+  await check('이름 주소: 자체 중계(relay.cubepanel.kr)로 보내는 이름 — 자바는 SRV, 배드락은 중계 서버 IP로 A 기록, 다른 호스트는 거절', async () => {
+    const relayEnv = { ...env, RELAY_IP: '203.0.113.7' }
+    const callR = async (cf: ReturnType<typeof fakeCloudflare>, body: object, ip = '1.2.3.4') => {
+      const res = await handleDomain(new Request('https://x/api/domain', { method: 'POST', headers: { 'cf-connecting-ip': ip }, body: JSON.stringify(body) }), relayEnv, cf.fetch)
+      return { status: res.status, body: (await res.json()) as { ok?: boolean; error?: string } }
+    }
+    const cf = fakeCloudflare()
+    const j = await callR(cf, { action: 'claim', name: 'relayjava', key: K1, port: 31234, target: 'relay.cubepanel.kr' }, '2001:db8::1')
+    const srv = cf.records.find((r) => r.type === 'SRV')
+    expect(j.status === 200 && cf.records.length === 1 && srv?.data?.port === 31234 && srv.data?.target === 'relay.cubepanel.kr', `자바 중계 SRV: ${JSON.stringify([j, cf.records])}`)
+    const b = await callR(cf, { action: 'claim', name: 'relaybed', key: K1, port: 31235, bedrock: true, target: 'relay.cubepanel.kr' }, '9.9.9.9')
+    const a = cf.records.find((r) => r.name === 'relaybed.cubepanel.kr')
+    expect(b.status === 200 && a?.type === 'A' && a.content === '203.0.113.7' && !cf.records.some((r) => r.type === 'SRV' && r.name.includes('relaybed')), `배드락 중계 A 기록: ${JSON.stringify([b, cf.records])}`)
+    const noIp = await handleDomain(new Request('https://x/api/domain', { method: 'POST', headers: { 'cf-connecting-ip': '9.9.9.9' }, body: JSON.stringify({ action: 'claim', name: 'relaybed2', key: K2, port: 31236, bedrock: true, target: 'relay.cubepanel.kr' }) }), env, cf.fetch)
+    expect(noIp.status === 503, '중계 IP 설정이 없는데 배드락 중계 이름이 만들어졌어요')
+    const evil = await callR(cf, { action: 'claim', name: 'evilname', key: K2, port: 31237, target: 'relay.evil.com' })
+    expect(evil.status === 400, '허용 안 된 호스트로 보내는 이름이 만들어졌어요')
+    for (let i = 0; i < 12; i++) await callR(cf, { action: 'claim', name: `rr${i}name`, key: `${i}`.padStart(32, 'c'), port: 31300 + i, target: 'relay.cubepanel.kr' }, '7.7.7.7')
+    expect(cf.records.filter((r) => r.type === 'SRV').length >= 11, '중계 이름이 같은 인터넷 주소에서 11개 이상 막히면 안 돼요 (터널 방식은 IP를 안 쓴다)')
+  })
   await check('이름 주소: 터널로 열린 서버는 터널 주소로 보내는 SRV를 만들고, 허용 안 된 주소는 거절', async () => {
     const cf = fakeCloudflare()
     const t = await call(cf, { action: 'claim', name: 'tunnelsv', key: K1, port: 40123, target: 'abc.ply.gg' }, '2001:db8::1')

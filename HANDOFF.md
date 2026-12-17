@@ -94,6 +94,16 @@ CurseForge 앱 Instances 폴더에서 막힌 모드를 자동으로 복사해 �
 - 확인한 것: typecheck, npm test 75/75(통계 13개 포함), share-room·share-auth, 화면 렌더 스모크(가짜 자료·빈 자료·오류), 스냅샷 스크립트 로컬 시험(알림 중복 방지 포함). 확인 못 한 것: 실제 GoatCounter 한도, 실제 Actions 실행, 앱 설치본에서 이벤트가 오는지, 사이트 버튼 클릭 이벤트.
 - 12번(필터·상세 조회·CSV)은 사용자가 빼라고 해서 안 만듦.
 
+## 자체 중계 서버 (frp) — 코드는 만들었고 아직 커밋·배포 안 함 (2026-12-18)
+- 목적: playit 로그인 없이, 서울 VPS(frps)를 거쳐 밖에서 접속. 순서: UPnP → (중계) → 직접 연 포트 → playit → 실패. 설정 `relayEnabled`(기본 꺼짐, 시범). 자바 서버만(배드락 서버는 기존 방식 그대로: NetherNet이라 frp UDP로 되는지 시험 못 함).
+- 앱: `src/main/relay.ts`(열쇠→lease→티켓→frpc 실행·감시, frpc v0.72.1 zip을 해시 확인해 받아 frpc.exe만 꺼냄, 끊김 감지는 frpc 로그 `connect to server error` 20초), `invite.ts`(openViaRelay·fallback·verifyRelay·upgradeFromRelay, 중계가 끊기면 playit 연결된 사람은 playit으로 failover, 서버를 켜기 전 보이스챗용 중계는 prepareVoiceTunnel). 서버 정보에 `relayKey`(복제 시 삭제). `MCSM_RELAY_API/MCSM_RELAY_PORT/MCSM_FRPC` 환경변수로 시험 서버를 쓴다.
+- Worker: `relay/relay.mjs`+`functions/api/relay.js`(lease/release/usage, D1 `relay_leases`·`relay_usage`, 주소당 10개·전체 상한 `RELAY_MAX_ACTIVE`·14일 회수·끄기 `RELAY_ENABLED=0`), `relay/ticket.mjs`(HMAC 티켓, `relay-vps/ticket.mjs`는 복사본: `npm run relay:sync`, 테스트가 같은지 확인). 이름 주소(`relay/domain.mjs`)는 `target=relay.cubepanel.kr`을 허용(자바 SRV, 배드락은 `RELAY_IP` A 기록).
+- 서울 서버: `relay-vps/`(agent.mjs: frps 플러그인으로 티켓·포트·이름 검사+프록시별 속도 상한 덮어쓰기, 사용량을 5분마다 Worker로 보고 / frps.toml / systemd / README 설치 순서). frps 로그는 `warn`(info면 접속자 IP·호스트 이름이 남는다).
+- 통계 화면 "중계" 탭: 날짜별 데이터, 상위 서버(해시), 한 달 예상 요금(월 600GB 포함, 초과 GB당 77원 가정).
+- 시험: `npm test`(relay 35개, 도메인 중계 1개 포함 76/76), 실제 frp가 필요한 `FRP_DIR=… node tests/relay-e2e.mjs`(서버 쪽 9개)와 `node tests/relay-app-e2e.mjs`(앱 코드 15개). 시험용 frp 파일은 Downloads\frp-check에 받았고 알약·Defender 검사는 탐지 없음(Defender 정의는 12-17 업데이트본, 실시간 감시 시험은 못 함).
+- 확인 못 한 것: invite.ts 흐름(순서·갈아타기·playit failover)의 자동 시험은 없음(타입 검사만), 실제 인터넷·서울 VPS에서의 핑·대역폭, 배드락 서버, iwinv UDP 허용 약관·DDoS, 실제 사용자 PC의 백신 오탐.
+- 켜려면: Cloudflare Pages 환경변수 `RELAY_SECRET`(서버 `/etc/cubepanel-relay.env`와 같은 값)·`RELAY_IP`, DNS `relay.cubepanel.kr`(프록시 끔), 서버 설치(relay-vps/README.md). 앱 설정에서 토글을 켠 사람만 쓴다.
+
 ## 남은 일
 0. 1.0.9를 GitHub에 안 올렸으면 지금 커밋까지 넣어 다시 빌드할지 사용자에게 물을 것. 상자·드래곤 머리 방향은 사용자가 앱을 껐다 켠 뒤 확인 대기 중
 1. 후보: 단축키, 디스코드 알림, 방패·배너 무늬, 플레이어 머리 실제 스킨, 알림함 30분마다·사용 통계 하루 한 번(한도 아끼기)

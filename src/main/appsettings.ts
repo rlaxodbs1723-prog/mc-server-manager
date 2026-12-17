@@ -12,6 +12,7 @@ const DEFAULTS: AppSettings = {
   notifications: true,
   usageStats: true,
   language: 'ko',
+  relayEnabled: false,
   backupFolder: ''
 }
 
@@ -37,6 +38,7 @@ export function setAppSettings(patch: Partial<AppSettings>): AppSettings {
     notifications: patch.notifications != null ? !!patch.notifications : cur.notifications,
     usageStats: patch.usageStats != null ? !!patch.usageStats : cur.usageStats,
     language: patch.language === 'ko' || patch.language === 'en' || patch.language === 'zh' ? patch.language : cur.language,
+    relayEnabled: patch.relayEnabled != null ? !!patch.relayEnabled : cur.relayEnabled,
     backupFolder: typeof patch.backupFolder === 'string' ? patch.backupFolder : cur.backupFolder
   }
   fs.writeFileSync(file(), JSON.stringify(next, null, 2))
