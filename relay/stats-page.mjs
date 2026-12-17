@@ -68,7 +68,7 @@ function bars(points, color) {
 }
 
 // 이름·숫자 목록 + 막대
-const FEATURE = { share: '서버 공유 코드 만들기', 'share-join': '공유받기(코드 입력)', login: '로그인 시도', discord: '디스코드 알림 설정', tunnel: '터널로 열기', backup: '백업 만들기', restore: '백업 되돌리기', bugreport: '버그 제보', mod: '모드 설치', domain: '이름 주소 정하기' }
+const FEATURE = { share: '서버 공유 코드 만들기', 'share-join': '공유받기(코드 입력)', login: '로그인 시도', discord: '디스코드 알림 설정', tunnel: '터널로 열기', backup: '백업 만들기', restore: '백업 되돌리기', bugreport: '버그 제보', mod: '모드 설치', domain: '이름 주소 정하기', console: '콘솔에 명령 입력', settings: '서버 설정 저장', 'world-reset': '월드 리셋', 'world-import': '월드 가져오기', whitelist: '허용 목록에 추가', 'config-edit': '설정 파일 직접 고치기', duplicate: '서버 복제', crossplay: '자바+배드락 같이 접속 켜고 끄기' }
 function list(rows, color, empty = '아직 기록이 없어요.') {
   if (!rows.length) return '<p style="color:var(--t3);font-size:13px;margin:0">' + empty + '</p>'
   const top = Math.max(1, ...rows.map((r) => r[1]))
@@ -93,6 +93,18 @@ function groupRefs(rows) {
   for (const [n, c] of rows) m[name(n)] = (m[name(n)] ?? 0) + c
   return Object.entries(m).sort((a, b) => b[1] - a[1])
 }
+// ---- 새 분석 화면용 이름·도우미 ----
+const NETL = { upnp: '공유기가 포트를 열어 줌', reach: '밖에서 접속 확인됨', blocked: '포트는 열렸는데 밖에서 막힘', manual: '직접 열어 둔 포트로 접속됨', tunnel: '터널로 열림', tunnelFail: '터널도 실패' }
+const FAILL = { 'double-nat': '공유기가 두 개 (이중 NAT)', 'no-upnp': '공유기가 자동 열기를 안 함', error: '공유기 오류', noip: '외부 주소를 못 알아냄', unknown: '알 수 없음' }
+const ERRL = { memory: '메모리 부족', port: '포트가 이미 쓰이는 중', java: '자바 버전이 안 맞음', 'missing-dep': '필요한 모드·플러그인이 없음', duplicate: '같은 모드가 두 번', 'client-mod': '클라이언트용 모드가 서버에 있음', 'version-mismatch': '버전이 안 맞는 모드', datapack: '데이터팩 문제', world: '월드·플레이어 파일 문제', hang: '서버가 멈춤', loop: '무한 반복', plugin: '플러그인 오류', other: '그 밖의 원인' }
+const AGEL = { d0: '설치 첫날', 'd1-7': '설치 1~7일째', 'd8-30': '설치 8~30일째', d31p: '설치 31일째 이후', old: '이 통계 전부터 쓰던 사용자' }
+const CFGL = { mem: '서버 메모리', mc: '마인크래프트 버전', mods: '모드 수', pack: '모드팩 여부', port: '서버 포트', xplay: '자바+배드락 같이 접속' }
+const CFGV = { mem: { le2: '2GB 이하', '3-4': '3~4GB', '5-6': '5~6GB', '7-8': '7~8GB', '9p': '9GB 이상', unknown: '모름' }, mods: { '0': '없음', '1-10': '1~10개', '11-50': '11~50개', '51-150': '51~150개', '151p': '151개 이상' }, pack: { pack: '모드팩', plain: '일반 서버' }, port: { default: '기본 포트', custom: '직접 정한 포트' }, xplay: { on: '켜 둠' } }
+const SERL = { opens: '앱 켠 횟수', starts: '서버 켠 횟수', creates: '서버 만든 횟수', visits: '사이트 방문', ok: '서버 켜기 성공', fail: '서버 켜기 실패', crash: '서버 튕김' }
+const pc = (x) => (x == null ? '-' : Math.round(x * 100) + '%')
+const deltaHtml = (w) => (!w || w.pct == null ? '<div class="delta" style="color:var(--t3)">지난주 비교 자료가 아직 모자라요</div>' : '<div class="delta ' + (w.pct >= 0 ? 'up' : 'down') + '">지난주보다 ' + (w.pct >= 0 ? '+' : '') + Math.round(w.pct * 100) + '% (' + fmt(w.prevWeek) + ' → ' + fmt(w.thisWeek) + ')</div>')
+const small = (t) => '<p style="color:var(--t3);font-size:12.5px;margin:8px 0 0">' + t + '</p>'
+const bar = (p, color) => '<div class="bar" style="width:' + Math.max(1, Math.round(p * 100)) + '%;background:' + (color || 'var(--blue)') + '"></div>'
 let TAB = 'sum'
 function pane(id, html) { return '<div class="pane' + (TAB === id ? ' on' : '') + '" id="p-' + id + '">' + html + '</div>' }
 
@@ -172,7 +184,138 @@ function render(d) {
     h += '<h2>날마다 기록한 누적 다운로드</h2><div class="card">' + bars(D.history.map((x) => [x.date, x.total]), 'var(--blue)') + '</div>'
   }
   dl = h
-  const tabs = [['sum', '요약', sum], ['use', '앱 사용', use], ['site', '사이트', site], ['dl', '다운로드·가입', dl]]
+  // ---- 새 분석 화면 ----
+  const I = d.insights
+  let net = '', usr = '', ver = '', cmp = ''
+  if (I) {
+    // 한눈에: 이상 징후와 해석 문장 (요약 맨 위)
+    let t = ''
+    const bad = I.healthAlerts.length || I.anomalies.length
+    if (bad) {
+      t += '<div class="card" style="border-color:#f87171"><b style="color:#f87171">평소와 다른 점</b><ul style="margin:8px 0 0;padding-left:18px;font-size:13.5px;line-height:1.7">'
+      for (const a of I.healthAlerts) t += '<li>v' + esc(a.ver) + ': 서버 ' + (a.kind === 'fail' ? '켜기 실패' : '튕김') + ' ' + pc(a.rate) + ' (이전 버전 ' + pc(a.baseRate) + ', ' + fmt(a.n) + '건)</li>'
+      for (const a of I.anomalies) t += '<li>' + esc(SERL[a.name] || a.name) + ' ' + esc(a.day.slice(5)) + ': ' + fmt(a.value) + ' (평소 ' + a.mean + ', ' + (a.pct >= 0 ? '+' : '') + Math.round(a.pct * 100) + '%)</li>'
+      t += '</ul></div>'
+    }
+    t += '<div class="card" style="margin-top:' + (bad ? 12 : 0) + 'px">' + (I.sentences.length ? '<ul style="margin:0;padding-left:18px;font-size:13.5px;line-height:1.75">' + I.sentences.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '<p style="margin:0;color:var(--t3);font-size:13.5px">아직 말할 만한 변화가 없어요. 자료가 쌓이면 여기에 문장으로 나와요.</p>') + small('통계 보내기를 켠 사용자만 보여요. 표본이 작으면 퍼센트가 크게 흔들릴 수 있어요. 날짜별 기록은 ' + I.historyDays + '일치 모였어요.') + '</div>'
+    sum = '<h2>한눈에</h2>' + t + '<h2 style="margin-top:22px">숫자</h2>' + sum
+
+    // 접속·품질
+    const N = I.net, raw = N.raw
+    let b = '<div class="tiles">'
+    b += tile('주소 열기 성공률', pc(N.goodRate), N.attempts ? fmt(N.good) + ' / ' + fmt(N.attempts) + '번' : '기록 없음', true)
+    b += tile('밖에서 접속 확인율', pc(N.reachRate), '공유기가 열어 준 것 중 · ' + fmt(N.checked) + '번 확인')
+    b += tile('터널로 연 횟수', fmt(N.tunnel), '')
+    b += tile('열기 실패', fmt(N.failTotal), N.failBy[0] ? (FAILL[N.failBy[0][0]] || N.failBy[0][0]) + ' ' + fmt(N.failBy[0][1]) + '번이 가장 많음' : '')
+    b += '</div>'
+    const rows1 = ['upnp', 'reach', 'blocked', 'manual', 'tunnel', 'tunnelFail'].map((k) => [NETL[k], raw[k] || 0]).filter((x) => x[1])
+    b += '<div class="row2"><div><h2>접속 주소 열기 결과 (30일)</h2><div class="card">' + list(rows1, 'var(--green)', '1.4.1부터 모여요.') + small('공유기 → 막힘 → 터널로 넘어간 사람은 둘 다에 들어가서 시도 수가 조금 부풀 수 있어요.') + '</div></div>'
+    b += '<div><h2>열기 실패 이유 (30일)</h2><div class="card">' + list(N.failBy.map((x) => [FAILL[x[0]] || x[0], x[1]]), '#f87171', '실패 기록이 없어요.') + '</div></div></div>'
+    b += '<h2>버전별 서버 켜기 (30일)</h2><div class="card">'
+    if (!I.health.length) b += '<p style="margin:0;color:var(--t3);font-size:13px">1.4.1부터 모여요.</p>'
+    else {
+      b += '<table><tr><th>버전</th><th class="n">켜기 성공</th><th class="n">켜다가 꺼짐</th><th class="n">실패율</th><th class="n">켜진 뒤 튕김</th><th class="n">튕김률</th></tr>'
+      for (const r of I.health.slice(0, 10)) b += '<tr><td><b>v' + esc(r.ver) + '</b></td><td class="n">' + fmt(r.ok) + '</td><td class="n">' + fmt(r.fail) + '</td><td class="n">' + pc(r.failRate) + '</td><td class="n">' + fmt(r.crash) + '</td><td class="n">' + pc(r.crashRate) + '</td></tr>'
+      b += '</table>' + small('실패율 = 켜다가 꺼진 수 ÷ (성공 + 켜다가 꺼진 수). 튕김률 = 켜진 뒤 튕긴 수 ÷ 성공. 새 버전이 이전보다 크게 나쁘면 위 "평소와 다른 점"에 떠요.')
+    }
+    b += '</div>'
+    b += '<h2>튕김 원인 (30일)</h2><div class="card">' + list((U.errRows || []).map((x) => [ERRL[x[0]] || x[0], x[1]]), '#f87171', '1.4.1부터 모여요.') + '</div>'
+    net = b
+
+    // 사용자: 신규·재방문, 첫 실행 퍼널, 유지
+    let u = '<div class="tiles">'
+    const ag = I.ages || {}
+    const known = (ag.d0 || 0) + (ag['d1-7'] || 0) + (ag['d8-30'] || 0) + (ag.d31p || 0)
+    u += tile('설치 첫날 앱 켠 횟수', fmt(ag.d0 || 0), '신규 사용자 (30일)', true)
+    u += tile('재방문 (2일째 이후)', fmt((ag['d1-7'] || 0) + (ag['d8-30'] || 0) + (ag.d31p || 0)), known ? '신규 ' + pc((ag.d0 || 0) / known) + ' · 재방문 ' + pc(1 - (ag.d0 || 0) / known) : '')
+    u += tile('이 통계 전부터 쓰던 사용자', fmt(ag.old || 0), '며칠째인지 알 수 없는 사용자')
+    u += '</div>'
+    u += '<div class="row2"><div><h2>설치 후 며칠째 사용자가 앱을 켰나 (30일)</h2><div class="card">' + list(['d0', 'd1-7', 'd8-30', 'd31p', 'old'].map((k) => [AGEL[k], ag[k] || 0]).filter((x) => x[1]), 'var(--blue)', '1.4.1부터 모여요.') + small('앱을 켠 횟수 기준이에요. 설치마다 번호를 만들지 않아서 같은 사람이 여러 번 셀 수 있어요.') + '</div></div>'
+    u += '<div><h2>날짜별 신규 (설치 첫날 앱 켠 횟수)</h2><div class="card">' + bars(U.daily.age_d0 || [], 'var(--green)') + '</div></div></div>'
+    u += '<h2>처음 쓰는 사람은 어디까지 가나 (30일)</h2><div class="card">'
+    if (!I.funnel[0].n) u += '<p style="margin:0;color:var(--t3);font-size:13px">1.4.1 이후 새로 설치한 사람부터 모여요.</p>'
+    else {
+      u += '<table><tr><th>단계</th><th class="n">사람 수</th><th class="n">처음 대비</th><th class="n">앞 단계 대비</th><th style="width:30%"></th></tr>'
+      for (const r of I.funnel) u += '<tr><td>' + esc(r.label) + '</td><td class="n">' + fmt(r.n) + '</td><td class="n">' + pc(r.ofFirst) + '</td><td class="n">' + pc(r.ofPrev) + '</td><td>' + bar(r.ofFirst || 0, 'var(--violet)') + '</td></tr>'
+      u += '</table>' + small('설치마다 각 단계를 한 번만 세요. 기간 안에 그 단계를 처음 한 사람이라, 첫 단계와 뒤 단계가 서로 다른 날의 사람일 수 있어요. 가장 크게 줄어드는 곳이 이탈 지점이에요.')
+    }
+    u += '</div>'
+    // 이름 주소·로그인 유지
+    const mx = S.mix
+    if (mx && mx.total) {
+      u += '<h2>이름 주소를 쓰는 서버 (지금 저장된 이름 기준)</h2><div class="card"><table>'
+      u += '<tr><td>저장된 이름</td><td class="n">' + fmt(mx.total) + '</td></tr>'
+      u += '<tr><td>터널(playit)로 여는 서버</td><td class="n">' + pc(mx.tunnel / mx.total) + '</td></tr>'
+      u += '<tr><td>배드락 서버</td><td class="n">' + pc(mx.bedrock / mx.total) + '</td></tr>'
+      u += '<tr><td>기본 포트가 아닌 서버</td><td class="n">' + pc(mx.custom / mx.total) + '</td></tr>'
+      u += '<tr><td>만든 지 7일 지난 이름이 7일 뒤에도 쓰이는 비율</td><td class="n">' + (mx.old7 >= 10 ? pc(mx.kept7 / mx.old7) : '자료 모자람') + '</td></tr>'
+      u += '<tr><td>만든 지 30일 지난 이름이 30일 뒤에도 쓰이는 비율</td><td class="n">' + (mx.old30 >= 10 ? pc(mx.kept30 / mx.old30) : '자료 모자람') + '</td></tr>'
+      u += '</table>' + small('안 쓰는 이름은 30일 뒤에 지워져서, 유지율은 실제보다 조금 높게 나와요.') + '</div>'
+    }
+    if (!A.error && A.active30d != null) {
+      u += '<h2>로그인 계정 활동</h2><div class="card"><table>'
+      u += '<tr><td>최근 7일에 쓴 계정</td><td class="n">' + fmt(A.active7d) + '</td></tr>'
+      u += '<tr><td>최근 30일에 쓴 계정</td><td class="n">' + fmt(A.active30d) + '</td></tr>'
+      u += '<tr><td>가입 7일 지난 계정 중 최근 7일에 쓴 비율</td><td class="n">' + (A.old7 >= 10 ? pc(A.back7 / A.old7) : '자료 모자람') + '</td></tr>'
+      u += '</table>' + small('마지막으로 쓴 때를 기록하기 시작한 뒤부터 계산돼요. 그 전에 가입한 계정은 쓰는 날부터 채워져요.') + '</div>'
+    }
+    usr = u
+
+    // 버전
+    let v = ''
+    const ad = I.adoption
+    if (!ad) v = '<div class="card"><p style="margin:0;color:var(--t3);font-size:13px">버전 기록이 아직 없어요.</p></div>'
+    else {
+      v += '<div class="tiles">'
+      v += tile('최신 버전', 'v' + esc(ad.latest), ad.latestSince ? ad.latestSince.slice(5) + '부터 보임' : '', true)
+      v += tile('최신 버전 점유율 (최근 하루)', pc(ad.latestShareLast), '앱을 켠 횟수 기준')
+      v += tile('절반을 넘기까지', ad.daysTo50 == null ? '아직' : ad.daysTo50 + '일', '최신 버전이 처음 보인 날부터')
+      v += tile('90%를 넘기까지', ad.daysTo90 == null ? '아직' : ad.daysTo90 + '일', '')
+      v += '</div>'
+      v += '<div class="row2"><div><h2>버전별 점유율 (최근 7일)</h2><div class="card">' + list(ad.weekShare.map((r) => ['v' + r.ver, r.n]), 'var(--blue)') + small('이 통계가 들어간 버전부터 보여요. 업데이트가 안 되고 남은 옛 버전이 얼마나 있는지 볼 수 있어요.') + '</div></div>'
+      const vd = U.verDaily || {}
+      const dayList = [...new Set(Object.values(vd).flatMap((m) => Object.keys(m)))].sort()
+      const share = dayList.map((day) => {
+        const tot = Object.values(vd).reduce((n, m) => n + (m[day] || 0), 0)
+        return [day, tot ? Math.round(((vd[ad.latest] || {})[day] || 0) / tot * 100) : 0]
+      })
+      v += '<div><h2>최신 버전 점유율 추이 (%)</h2><div class="card">' + bars(share, 'var(--blue)') + '</div></div></div>'
+    }
+    ver = v
+
+    // 비교·추이
+    let c = '<div class="tiles">'
+    for (const k of ['opens', 'starts', 'creates', 'visits']) c += tile(SERL[k] + ' (최근 7일)', I.wow[k] ? fmt(I.wow[k].thisWeek) : '-', '').replace('</div></div>', '</div>' + deltaHtml(I.wow[k]) + '</div>')
+    c += '</div>'
+    c += '<div class="row2">'
+    for (const [k, color] of [['opens', 'var(--blue)'], ['starts', 'var(--violet)'], ['creates', 'var(--green)'], ['visits', 'var(--green)']]) c += '<div><h2>주별 ' + SERL[k] + ' (최근 8주)</h2><div class="card">' + bars((I.weeks[k] || []).map((w) => [w.to, w.n]), color) + small('각 막대는 그 날까지의 7일 합계예요.') + '</div></div>'
+    c += '</div>'
+    c += '<h2>평소와 다른 날 (어제 기준)</h2><div class="card">'
+    c += I.anomalies.length ? '<ul style="margin:0;padding-left:18px;font-size:13.5px;line-height:1.75">' + I.anomalies.map((a) => '<li>' + esc(SERL[a.name] || a.name) + ' ' + esc(a.day) + ': ' + fmt(a.value) + ' (그 전 7일 평균 ' + a.mean + ', ' + (a.pct >= 0 ? '+' : '') + Math.round(a.pct * 100) + '%)</li>').join('') + '</ul>' : '<p style="margin:0;color:var(--t3);font-size:13.5px">어제는 평소 범위였어요.</p>'
+    c += small('그 전 7일 평균에서 40% 넘게, 또 평소 흔들림보다 크게 벗어났을 때만 표시해요. 평균이 하루 5건 미만이면 흔들림이라 보지 않아요.') + '</div>'
+    cmp = c
+
+    // 앱 사용: 설정 분포 덧붙이기
+    let g = ''
+    const cfg = I.cfg || {}
+    const kinds = ['mem', 'mc', 'mods', 'pack', 'port', 'xplay'].filter((k) => cfg[k])
+    if (kinds.length) {
+      g += '<h2>서버 설정 분포 (켠 서버, 30일)</h2><div class="row2">'
+      for (const k of kinds) g += '<div><div class="card"><b style="font-size:13.5px;color:var(--t2)">' + CFGL[k] + '</b><div style="height:8px"></div>' + list(cfg[k].map((x) => [(CFGV[k] || {})[x[0]] || (k === 'mc' ? 'v' + x[0] : x[0]), x[1]]), 'var(--violet)') + '</div></div>'
+      g += '</div>' + small('서버를 켤 때, 앱을 켜 둔 동안 서버마다 한 번만 세요. 이름·모드 이름은 보내지 않고 구간만 보내요.')
+    }
+    use += g
+  }
+  else {
+    sum = '<div class="card"><p style="margin:0;color:var(--t3);font-size:13.5px">분석 자료를 아직 못 만들었어요 (앱 사용 자료를 불러오지 못했을 수 있어요).</p></div><h2 style="margin-top:22px">숫자</h2>' + sum
+  }
+  // 사이트: 유입 경로 → 다운로드 전환
+  if (I && I.conversion && I.conversion.length) {
+    site += '<h2>유입 경로별 다운로드 전환 (30일)</h2><div class="card"><table><tr><th>경로</th><th class="n">방문</th><th class="n">다운로드 버튼 클릭</th><th class="n">전환율</th></tr>'
+    for (const r of I.conversion) site += '<tr><td>' + esc(r.label) + '</td><td class="n">' + fmt(r.visits) + '</td><td class="n">' + fmt(r.clicks) + '</td><td class="n">' + (r.rate == null ? '-' : pc(r.rate)) + '</td></tr>'
+    site += '</table>' + small('방문은 유입 경로 상위 20곳 기준이고, 버튼 클릭은 사이트 첫 화면의 큰 다운로드 버튼이에요. 경로 표시를 넣기 전에는 "직접·알 수 없음"에 모여요.') + '</div>'
+  }
+  const tabs = [['sum', '요약', sum], ['net', '접속·품질', net], ['usr', '사용자', usr], ['ver', '버전', ver], ['cmp', '비교·추이', cmp], ['use', '앱 사용', use], ['site', '사이트', site], ['dl', '다운로드·가입', dl]]
   $('#app').innerHTML = '<div class="tabs">' + tabs.map((t) => '<button data-tab="' + t[0] + '"' + (TAB === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join('') + '</div>' + tabs.map((t) => pane(t[0], t[2])).join('')
 }
 document.addEventListener('click', (e) => {

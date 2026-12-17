@@ -1,4 +1,5 @@
-import { setCrossplay, updateCrossplay } from './crossplay'
+import { crossplayOn, setCrossplay, updateCrossplay } from './crossplay'
+import { crashSlug, memBucket, mcBucket, modBucket, track, trackHealth } from './usage'
 import { app, shell } from 'electron'
 import fs from 'fs'
 import os from 'os'
@@ -632,6 +633,27 @@ function countMods(folderPath: string, software: Software): number | null {
 // 가볍게(light): 아이콘·모드 수·마지막 백업(폴더를 읽어야 해서 느리다)은 빼고 돌려준다.
 // 앱 안에서 주기적으로 돌거나 포트·자동 시작만 볼 때 쓴다. 화면에 보이는 목록만 전부 채운다
 const lastBackupCache = new Map<string, { stamp: number; at: number | null }>()
+// 서버를 켤 때 설정 분포를 구간으로만 센다 (메모리·마크 버전·모드 수·모드팩 여부·포트가 기본인지·같이 접속). 앱을 켜 둔 동안 서버마다 한 번
+const configSent = new Set<string>()
+export function trackServerConfig(folderPath: string): void {
+  if (configSent.has(folderPath)) return
+  configSent.add(folderPath)
+  try {
+    const info = readServerInfo(folderPath)
+    const bedrock = info.software === 'bedrock'
+    if (!bedrock) track(`cfg-mem-${memBucket(info.memoryMb ?? 2048)}`)
+    track(`cfg-mc-${bedrock ? 'bedrock' : mcBucket(info.mcVersion)}`)
+    const mods = bedrock ? null : countMods(folderPath, info.software ?? 'vanilla')
+    if (mods != null) track(`cfg-mods-${modBucket(mods)}`)
+    track(`cfg-pack-${info.modpack ? 'pack' : 'plain'}`)
+    const port = serverPort(folderPath)
+    track(`cfg-port-${port === 25565 || port === 19132 ? 'default' : 'custom'}`)
+    if (!bedrock && crossplayOn(folderPath)) track('cfg-xplay-on')
+  } catch {
+    // 통계 때문에 서버 켜기가 막히면 안 된다
+  }
+}
+
 export function listServers(light = false): ServerListItem[] {
   const root = serversRoot()
   if (!fs.existsSync(root)) return []
@@ -836,6 +858,7 @@ onServerEvent((e) => {
     if (back != null) appLog(e.folderPath, `[앱] 서버 포트를 원래 포트(${back})로 되돌렸어요.`)
   }
   if (e.type === 'status' && e.state === 'running') {
+    trackHealth('ok') // 서버가 다 켜졌다 (앱 버전별 켜기 성공률)
     const chain = chainOf(e.folderPath)
     autoFix.delete(e.folderPath)
     if (chain?.fixed.length) {
@@ -929,6 +952,8 @@ onCrash(async (folderPath, { log, startedAt, wasRunning }) => {
   }
   const analysis = analyzeCrash(folderPath, log, startedAt)
   const reason = analysis.title
+  trackHealth(wasRunning ? 'crash' : 'fail') // 켜다가 꺼짐 / 켜진 뒤 튕김 (앱 버전별)
+  track(`err-${crashSlug(analysis.title)}`) // 어떤 원인이 많은지 (원인 종류만, 내용은 보내지 않는다)
   notify(`${serverName(folderPath)} 서버가 튕겼어요`, reason + (wasRunning ? '' : ' (켜지는 중에 꺼졌어요)'))
   const lines = [`[앱] 튕긴 원인: ${analysis.title}`, ...analysis.cause.split('\n').map((l) => `[앱]   ${l}`)]
   if (analysis.suspects.length) lines.push(`[앱]   의심 모드: ${analysis.suspects.map((s) => s.title).join(', ')}`)

@@ -1,4 +1,6 @@
 // 통계 모으기: 내 컴퓨터 통계 앱(build-tools/stats-app.mjs)과 클라우드 /stats가 같이 쓴다. 열쇠·토큰은 인자로 받는다 (저장소에는 넣지 않는다)
+import { adoption, cfgFromRows, conversion, detectAnomalies, funnel, groupRefSlugs, healthAlerts, healthByVersion, insightSentences, mergeDaily, netFromRows, netSummary, refSlug, toSeries, weekOverWeek, weekly } from './insights.mjs'
+
 const REPO = 'rlaxodbs1723-prog/mc-server-manager'
 
 // githubToken: 있으면 GitHub 요청 한도가 훨씬 넉넉하다 (없으면 클라우드 서버 주소를 여럿이 나눠 써서 403이 자주 난다)
@@ -102,7 +104,49 @@ export async function usage(token) {
       .filter((h) => h.path.startsWith(prefix) && h.count)
       .map((h) => [h.path.slice(prefix.length), h.count])
       .sort((a, b) => b[1] - a[1])
+  // 정확히 그 이름인 것만 (app-net-tunnel이 app-net-tunnel-fail까지 먹지 않게)
+  const exact = (name) => app.filter((h) => h.path === name)
+  const series = (name, exactName = false) => perDay(exactName ? exact(name) : app, name)
+  // 날짜별 숫자 모음: 매일 기록(build-tools/stats-snapshot.mjs)이 이걸 저장해서 30일을 넘는 비교를 한다
+  const daily = {
+    opens: series('app-open', true),
+    starts: series('app-start-'),
+    creates: series('app-create-'),
+    visits: perDay(site, '/'),
+    ok: series('app-ok-'),
+    fail: series('app-fail-'),
+    crash: series('app-crash-'),
+    ...Object.fromEntries(['d0', 'd1-7', 'd8-30', 'd31p', 'old'].map((b) => [`age_${b}`, series(`app-age-${b}`, true)])),
+    ...Object.fromEntries(['upnp', 'manual', 'reach', 'blocked', 'tunnel', 'tunnel-fail'].map((k) => [`net_${k}`, series(`app-net-${k}`, true)])),
+    net_fail: series('app-net-fail-'),
+    ...Object.fromEntries(['open', 'create', 'start', 'reach'].map((k) => [`fun_${k}`, series(`app-fun-${k}`, true)]))
+  }
+  // 버전별 날짜별 앱 켠 횟수 (업데이트 추이)
+  const verDaily = {}
+  const dayKeys = new Set(daily.opens.map((x) => x[0]))
+  for (const h of app.filter((x) => x.path.startsWith('app-ver-'))) {
+    const v = h.path.slice('app-ver-'.length)
+    for (const st of h.stats ?? []) if (dayKeys.has(st.day) && st.daily) (verDaily[v] ??= {})[st.day] = (verDaily[v][st.day] ?? 0) + st.daily
+  }
+  // 사이트의 다운로드 버튼 클릭을 유입 경로별로 센 것 (docs/index.html이 download-<경로>로 보낸다)
+  const dlClicks = {}
+  for (const h of all.filter((x) => /^download(-|$)/.test(x.path) && x.count)) {
+    const slug = h.path === 'download' ? 'direct' : h.path.slice('download-'.length)
+    dlClicks[slug] = (dlClicks[slug] ?? 0) + h.count
+  }
   return {
+    daily,
+    verDaily,
+    ageNow: Object.fromEntries(group('app-age-')),
+    funnelNow: Object.fromEntries(group('app-fun-')),
+    netRows: group('app-net-'),
+    healthOk: group('app-ok-'),
+    healthFail: group('app-fail-'),
+    healthCrash: group('app-crash-'),
+    errRows: group('app-err-'),
+    cfgRows: group('app-cfg-'),
+    refSlugs: groupRefSlugs(refs.stats ?? []),
+    dlClicks,
     startsToday: sum(today.filter((h) => h.path.startsWith('app-')), 'app-start-'),
     opensToday: sum(today.filter((h) => h.path.startsWith('app-')), 'app-open'),
     createsToday: sum(today.filter((h) => h.path.startsWith('app-')), 'app-create-'),
@@ -140,15 +184,71 @@ async function serversFromDb(db) {
   const row = await db
     .prepare(`SELECT SUM(${live}) AS online, SUM(CASE WHEN ${live} THEN (CASE WHEN bedrock = 0 AND target = '' AND port <> 25565 THEN 2 ELSE 1 END) ELSE 0 END) AS records, SUM(last_seen > ${now - 86400_000}) AS day, SUM(last_seen > ${now - 7 * 86400_000}) AS week FROM names`)
     .first()
-  return { online: row?.online ?? 0, records: row?.records ?? 0, day: row?.day ?? 0, week: row?.week ?? 0 }
+  // 이름 주소 쓰는 서버의 구성과 오래 쓰는 정도 (삭제된 이름은 빠져 있어서 유지율은 실제보다 높게 나온다)
+  const w7 = now - 7 * 86400_000
+  const w30 = now - 30 * 86400_000
+  const mix = await db
+    .prepare(`SELECT COUNT(*) AS total, SUM(target <> '') AS tunnel, SUM(bedrock = 1) AS bedrock, SUM(port <> 25565 AND port <> 19132) AS custom, COUNT(DISTINCT owner) AS owners, SUM(created < ${w7}) AS old7, SUM(created < ${w7} AND last_seen >= created + 7 * 86400000) AS kept7, SUM(created < ${w30}) AS old30, SUM(created < ${w30} AND last_seen >= created + 30 * 86400000) AS kept30 FROM names`)
+    .first()
+    .catch(() => null)
+  return { online: row?.online ?? 0, records: row?.records ?? 0, day: row?.day ?? 0, week: row?.week ?? 0, mix: mix && { total: mix.total ?? 0, tunnel: mix.tunnel ?? 0, bedrock: mix.bedrock ?? 0, custom: mix.custom ?? 0, owners: mix.owners ?? 0, old7: mix.old7 ?? 0, kept7: mix.kept7 ?? 0, old30: mix.old30 ?? 0, kept30: mix.kept30 ?? 0 } }
 }
 
 export async function handleStatsData(req, env) {
   const pw = String(env.STATS_PASSWORD ?? '').trim()
   const given = req.headers.get('x-stats-key') ?? ''
   if (!pw || !given || !(await sameText(given, pw))) return new Response('unauthorized', { status: 401, headers: { 'Cache-Control': 'no-store' } })
-  const csv = await fetch(`https://raw.githubusercontent.com/${REPO}/main/stats/downloads.csv`).then((r) => (r.ok ? r.text() : '')).catch(() => '')
+  // 매일 기록(GitHub Actions, stats-data 가지): 다운로드 기록과 날짜별 숫자 모음. 없으면 옛 위치(main)의 다운로드 기록만 쓴다
+  const raw = (branch, file) => fetch(`https://raw.githubusercontent.com/${REPO}/${branch}/${file}`).then((r) => (r.ok ? r.text() : '')).catch(() => '')
+  const [csvNew, csvOld, dailyText] = await Promise.all([raw('stats-data', 'downloads.csv'), raw('main', 'stats/downloads.csv'), raw('stats-data', 'daily.json')])
+  const csv = csvNew || csvOld
   const [d, a, u, o] = await Promise.allSettled([downloads(csv, String(env.GITHUB_TOKEN ?? '').trim()), accounts(String(env.ADMIN_KEY ?? '').trim(), env.AUTH_SERVICE), usage(String(env.GOATCOUNTER_TOKEN ?? '').trim()), serversFromDb(env.DB)])
   const pick = (r) => (r.status === 'fulfilled' ? r.value : { error: String(r.reason?.message ?? r.reason) })
-  return Response.json({ at: new Date().toISOString(), downloads: pick(d), accounts: pick(a), usage: pick(u), servers: pick(o) }, { headers: { 'Cache-Control': 'no-store' } })
+  const usageData = pick(u)
+  let stored = {}
+  try {
+    stored = JSON.parse(dailyText || '{}')
+  } catch {
+    // 기록 파일이 깨졌으면 지금 받은 것만 쓴다
+  }
+  const out = { at: new Date().toISOString(), downloads: pick(d), accounts: pick(a), usage: usageData, servers: pick(o) }
+  if (!usageData.error) out.insights = buildInsights(usageData, stored.series ?? {}, out.at.slice(0, 10))
+  return Response.json(out, { headers: { 'Cache-Control': 'no-store' } })
+}
+
+
+// 날짜별 숫자(저장해 둔 것 + 지금 받은 것)와 이번에 센 것들에서 해석을 뽑는다. 화면(/stats)과 매일 알림(build-tools/stats-snapshot.mjs)이 같이 쓴다
+export function buildInsights(usage, storedSeries, today) {
+  const merged = mergeDaily(storedSeries, usage.daily)
+  const series = toSeries(merged)
+  const alertKeys = ['opens', 'starts', 'creates', 'visits', 'ok', 'fail', 'crash']
+  const anomalies = detectAnomalies(Object.fromEntries(alertKeys.map((k) => [k, series[k] ?? []])), today)
+  const health = healthByVersion(usage.healthOk, usage.healthFail, usage.healthCrash)
+  const net = netFromRows(usage.netRows)
+  const ad = adoption(usage.verDaily)
+  const fn = funnel({ open: usage.funnelNow['open'], create: usage.funnelNow['create'], start: usage.funnelNow['start'], reach: usage.funnelNow['reach'] })
+  const ages = usage.ageNow
+  const wow = {}
+  const weeks = {}
+  for (const k of ['opens', 'starts', 'creates', 'visits']) {
+    wow[k] = weekOverWeek(series[k] ?? [], today)
+    weeks[k] = weekly(series[k] ?? [], 8, today)
+  }
+  return {
+    today,
+    historyDays: Math.max(0, ...Object.values(merged).map((m) => Object.keys(m).length)),
+    series, // 저장해 둔 것까지 합친 날짜별 숫자 (화면에서 8주 막대 등에 쓴다)
+    anomalies,
+    healthAlerts: healthAlerts(health),
+    health,
+    net: { ...netSummary(net), raw: net },
+    adoption: ad,
+    funnel: fn,
+    ages,
+    cfg: cfgFromRows(usage.cfgRows),
+    wow,
+    weeks,
+    conversion: conversion(usage.refSlugs, usage.dlClicks),
+    sentences: insightSentences({ series, health, net, adoption: ad, funnel: fn, ages, today })
+  }
 }

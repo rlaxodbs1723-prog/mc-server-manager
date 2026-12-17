@@ -16,6 +16,7 @@ const SESSION_MS = 30 * 86400_000
 const STATE_MS = 10 * 60_000
 const CODE_MS = 5 * 60_000
 const MAX_SESSIONS = 10 // 계정 하나에 기기 10대까지 (넘으면 오래된 것부터 로그아웃)
+const SEEN_EVERY_MS = 20 * 3600_000 // 마지막으로 쓴 때(seen)를 적는 간격
 
 export async function hash(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`cubepanel-auth:${text}`))
@@ -94,6 +95,11 @@ export async function handleAuth(req, { store, providers, base, adminKey = '', n
       loggedInAccounts: new Set(sessions.map((x) => x.acct)).size,
       new1d: since(86400_000),
       new7d: since(7 * 86400_000),
+      // 마지막으로 쓴 때(seen)는 이 기능을 넣은 뒤부터 채워진다 (그 전에 가입한 계정은 다음에 쓸 때부터)
+      active7d: accts.filter((a) => t - (a.seen ?? 0) < 7 * 86400_000).length,
+      active30d: accts.filter((a) => t - (a.seen ?? 0) < 30 * 86400_000).length,
+      old7: accts.filter((a) => t - (a.created ?? 0) > 7 * 86400_000).length, // 가입한 지 7일 넘은 계정
+      back7: accts.filter((a) => t - (a.created ?? 0) > 7 * 86400_000 && t - (a.seen ?? 0) < 7 * 86400_000).length, // 그중 최근 7일에 쓴 계정
       // 최근 30일 날짜별 새 가입 (한국 시간 기준 날짜)
       daily: Object.entries(
         accts.reduce((m, a) => {
@@ -200,6 +206,8 @@ export async function verify(store, token, now = () => Date.now()) {
     return null
   }
   if (ss.exp - now() < SESSION_MS / 2) await store.put(`ss:${sh}`, { ...ss, exp: now() + SESSION_MS })
+  // 마지막으로 쓴 때(하루에 한 번만 적는다): 관리자 통계의 "최근에 쓴 계정"·재방문 비율 계산용 (이름·이메일은 안 건드린다)
+  if (!acct.seen || now() - acct.seen > SEEN_EVERY_MS) await store.put(`acct:${ss.acct}`, { ...acct, seen: now() })
   return acct
 }
 

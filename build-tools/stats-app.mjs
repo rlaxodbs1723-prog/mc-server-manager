@@ -17,7 +17,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const keyFile = path.join(os.homedir(), '.cubepanel-admin-key')
 const goatFile = path.join(os.homedir(), '.cubepanel-goatcounter-token')
 
-import { downloads as dl, accounts as acc, usage as use } from '../relay/stats.mjs'
+import { downloads as dl, accounts as acc, usage as use, buildInsights } from '../relay/stats.mjs'
 import { PAGE } from '../relay/stats-page.mjs'
 
 const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : '')
@@ -54,13 +54,18 @@ async function onlineServers() {
 
 async function collect() {
   const [d, a, u, o] = await Promise.allSettled([downloads(), accounts(), usage(), onlineServers()])
-  return {
-    at: new Date().toISOString(),
+  // 매일 기록(GitHub Actions)이 쌓은 날짜별 숫자: 있으면 30일을 넘는 비교와 이상 징후에 쓴다
+  const stored = await fetch('https://raw.githubusercontent.com/rlaxodbs1723-prog/mc-server-manager/stats-data/daily.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
+  const at = new Date().toISOString()
+  const out = {
+    at,
     downloads: d.status === 'fulfilled' ? d.value : { error: String(d.reason?.message ?? d.reason) },
     accounts: a.status === 'fulfilled' ? a.value : { error: String(a.reason?.message ?? a.reason) },
     usage: u.status === 'fulfilled' ? u.value : { error: String(u.reason?.message ?? u.reason) },
     servers: o.status === 'fulfilled' ? o.value : { error: String(o.reason?.message ?? o.reason) }
   }
+  if (!out.usage.error) out.insights = buildInsights(out.usage, stored.series ?? {}, at.slice(0, 10))
+  return out
 }
 
 

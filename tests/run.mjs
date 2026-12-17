@@ -46,4 +46,6 @@ const r = spawnSync(process.execPath, [out, ...(full ? ['--full'] : []), ...only
 // 서버 공유 방 규칙: 진짜 웹소켓으로 시험용 중계에 붙여 본다 (앱 코드와 따로 도는 중계 서버 코드라 따로 돌린다)
 const share = spawnSync(process.execPath, [path.join(root, 'tests', 'share-room.mjs')], { stdio: 'inherit' })
 const auth = spawnSync(process.execPath, [path.join(root, 'tests', 'share-auth.mjs')], { stdio: 'inherit' })
-process.exit(r.status || share.status || auth.status || 0)
+// 통계 해석(relay/insights.mjs): 퍼센트·이상 징후·합치기 같은 계산
+const stats = spawnSync(process.execPath, [path.join(root, 'tests', 'stats.mjs')], { stdio: 'inherit' })
+process.exit(r.status || share.status || auth.status || stats.status || 0)

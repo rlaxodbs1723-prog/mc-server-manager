@@ -1,14 +1,14 @@
 // 매일 다운로드 수 기록: GitHub Releases의 설치 파일(.exe) 받은 횟수를 stats/downloads.csv에 한 줄씩 남긴다.
 // GitHub은 누적 횟수만 알려 줘서, 날마다 적어 두고 어제와 빼서 "하루 동안 늘어난 수"를 본다.
-// 실행: node build-tools/download-stats.mjs  (윈도우 작업 스케줄러가 매일 한 번 실행한다)
+// 실행: node build-tools/download-stats.mjs  (GitHub Actions가 매일 한 번 실행한다: .github/workflows/stats-snapshot.yml. 예전에는 윈도우 작업 스케줄러였는데 2026-10-12 뒤로 멈춰 있었다)
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
-const file = path.join(root, 'stats', 'downloads.csv')
+const file = process.env.DOWNLOADS_CSV || path.join(root, 'stats', 'downloads.csv') // 환경 변수로 다른 곳에 쓸 수 있다 (GitHub Actions는 stats-data 가지에 둔다)
 const res = await fetch('https://api.github.com/repos/rlaxodbs1723-prog/mc-server-manager/releases', {
-  headers: { 'User-Agent': 'mc-cubepanel-stats' }
+  headers: { 'User-Agent': 'mc-cubepanel-stats', ...(process.env.GITHUB_TOKEN && { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }) }
 })
 if (!res.ok) throw new Error(`GitHub 응답 ${res.status}`)
 const releases = await res.json()

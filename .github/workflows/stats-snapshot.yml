@@ -1,0 +1,54 @@
+# 매일 통계 기록: 날짜별 숫자(daily.json)와 누적 다운로드(downloads.csv)를 stats-data 가지에 쌓고, 평소와 다른 점이 있으면 디스코드로 알린다.
+# stats-data는 main과 따로라서 사이트·중계 배포를 건드리지 않는다. 필요한 비밀 값(저장소 Settings → Secrets → Actions):
+#   STATS_PASSWORD     클라우드 /stats 보기 비밀번호 (필수)
+#   STATS_ALERT_WEBHOOK 알림을 받을 디스코드 채널 웹후크 주소 (없으면 알림은 로그에만 남는다)
+name: Stats snapshot
+
+on:
+  schedule:
+    - cron: '20 16 * * *' # 한국 시간 새벽 1시 20분
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stats-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: stats-data 가지 준비 (없으면 만든다)
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git ls-remote --exit-code --heads origin stats-data >/dev/null 2>&1; then
+            git worktree add --detach data
+            (cd data && git checkout --orphan stats-data && git rm -rf . -q && echo '통계 기록 (자동으로 쌓이는 가지)' > README.md && git add README.md && git commit -q -m 'stats-data 시작' && git push -q origin stats-data)
+            git worktree remove --force data
+          fi
+          git fetch -q origin stats-data
+          git worktree add --detach data origin/stats-data
+          # 예전 다운로드 기록이 main에 있으면 이어서 쓴다
+          if [ ! -f data/downloads.csv ] && [ -f stats/downloads.csv ]; then cp stats/downloads.csv data/downloads.csv; fi
+      - name: 다운로드 기록과 날짜별 숫자 합치기
+        env:
+          DOWNLOADS_CSV: data/downloads.csv
+          GITHUB_TOKEN: ${{ github.token }}
+          STATS_PASSWORD: ${{ secrets.STATS_PASSWORD }}
+          STATS_ALERT_WEBHOOK: ${{ secrets.STATS_ALERT_WEBHOOK }}
+        run: |
+          node build-tools/download-stats.mjs
+          node build-tools/stats-snapshot.mjs data/daily.json
+      - name: 기록 올리기
+        run: |
+          cd data
+          git add -A
+          git diff --cached --quiet || git commit -q -m "stats $(date -u +%F)"
+          git push -q origin HEAD:stats-data

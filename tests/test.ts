@@ -33,6 +33,7 @@ import * as mods from '../src/main/mods'
 import { curseForgeKeySource, getFile, hasCurseForgeKey, mapFiles, removeCurseForgeKey, searchMaps, setCurseForgeKey } from '../src/main/curseforge'
 import { autoBackupBeforeStart, backupBase, backupRoot, changeBackupFolder, copyTree, createBackup, isExternalProbe, deleteBackup, getBackupSettings, listBackups, restoreBackup, setBackupSettings } from '../src/main/backup'
 import { analyzeCrash, analyzeJoinFailure } from '../src/main/crash'
+import { ageBucket, crashSlug, mcBucket, memBucket, modBucket } from '../src/main/usage'
 import http from 'http'
 import dgram from 'dgram'
 import { execFileSync } from 'child_process'
@@ -210,6 +211,17 @@ async function quick(): Promise<void> {
     const a = readServerInfo(dir).automation!
     expect(a.autoSaveMin === 0 && a.welcome === '안녕', `다른 설정을 저장했더니 자동 저장이 켜졌어요: ${JSON.stringify(a)}`)
     fs.rmSync(dir, { recursive: true, force: true })
+  })
+  await check('익명 사용 통계: 설치 후 며칠째·메모리·모드 수·마크 버전은 구간으로만, 튕김 원인은 짧은 이름으로', () => {
+    const t0 = Date.parse('2026-12-01T00:00:00Z')
+    const at = (d: number): number => t0 + d * 86400_000 + 3600_000
+    expect(ageBucket(t0, false, at(0)) === 'd0' && ageBucket(t0, false, at(1)) === 'd1-7' && ageBucket(t0, false, at(7)) === 'd1-7', '며칠째 구간(앞)')
+    expect(ageBucket(t0, false, at(8)) === 'd8-30' && ageBucket(t0, false, at(30)) === 'd8-30' && ageBucket(t0, false, at(31)) === 'd31p', '며칠째 구간(뒤)')
+    expect(ageBucket(t0, true, at(100)) === 'old' && ageBucket(t0 + 99 * 86400_000, false, t0) === 'd0', '예전부터 쓰던 사람·시계가 거꾸로 가도 d0')
+    expect(memBucket(2048) === 'le2' && memBucket(3072) === '3-4' && memBucket(8192) === '7-8' && memBucket(16384) === '9p' && memBucket(0) === 'unknown', '메모리 구간')
+    expect(modBucket(0) === '0' && modBucket(10) === '1-10' && modBucket(11) === '11-50' && modBucket(151) === '151p', '모드 수 구간')
+    expect(mcBucket('1.21.4') === '1.21' && mcBucket('26.3') === '26.3' && mcBucket('1.21') === '1.21' && mcBucket('24w14a') === 'other' && mcBucket('') === 'other', '마크 버전 구간')
+    expect(crashSlug('메모리가 부족해요') === 'memory' && crashSlug('포트를 다른 프로그램이 쓰고 있어요') === 'port' && crashSlug('같은 모드가 두 번 들어 있어요') === 'duplicate' && crashSlug('처음 보는 오류') === 'other', '튕김 원인 이름')
   })
   await check('이번 변경: 보이는 거리 기본값 16은 10일 때만 바꾸고 직접 정한 값은 둔다 / 스폰 보호 0', () => {
     for (const [have, want] of [['10', '16'], ['8', '8'], ['32', '32']]) {

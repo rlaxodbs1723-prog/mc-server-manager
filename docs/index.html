@@ -460,6 +460,19 @@
   })()
 </script>
 <!-- 방문 수·다운로드 버튼 클릭 수 (GoatCounter, 쿠키 없음) -->
+<script>
+// 큰 다운로드 버튼을 누른 사람이 어디서 왔는지를 이름만(naver·google·youtube 등) 붙여 센다: download-naver처럼. 주소·이름 같은 건 안 보낸다
+// ?ref= 꼬리표가 있으면 그것을, 없으면 이전 페이지의 사이트 이름을 본다 (relay/insights.mjs의 refSlug와 같은 규칙)
+;(function () {
+  try {
+    var p = new URLSearchParams(location.search).get('ref') || ''
+    var x = (p || document.referrer.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] || '').toLowerCase()
+    var s = !x ? 'direct' : /naver|^m2pc$/.test(x) ? 'naver' : /insta/.test(x) ? 'instagram' : /google/.test(x) ? 'google' : /bing/.test(x) ? 'bing' : /youtube|youtu\.be|^yt$/.test(x) ? 'youtube' : /chatgpt|openai/.test(x) ? 'chatgpt' : /discord/.test(x) ? 'discord' : 'other'
+    var b = document.getElementById('dl')
+    if (b && b.dataset.goatcounterClick === 'download') b.dataset.goatcounterClick = 'download-' + s
+  } catch (e) {}
+})()
+</script>
 <script data-goatcounter="https://cubepanel.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </body>
 </html>

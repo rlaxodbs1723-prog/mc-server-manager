@@ -53,6 +53,9 @@ try {
   const st = await (await go('/api/auth/stats', { headers: { Authorization: 'Bearer dev-admin-key' } })).json()
   expect(st.accounts >= 1 && st.loggedInDevices >= 1 && st.byProvider?.dev >= 1 && !JSON.stringify(st).includes('시험 계정'), `통계가 이상해요: ${JSON.stringify(st)}`)
 
+  // 쓴 때(seen)를 적어서 "최근에 쓴 계정"이 세어지고, 이름·이메일은 여전히 안 나온다
+  expect(st.active7d >= 1 && st.active30d >= st.active7d && typeof st.old7 === 'number' && typeof st.back7 === 'number', `활동 통계가 이상해요: ${JSON.stringify(st)}`)
+
   // 잘못된 시작 요청
   expect((await go('/api/auth/dev/start?port=80&challenge=' + sha('x'))).status === 400, '이상한 포트를 받아 줬어요')
   expect((await go('/api/auth/nope/start?port=45678&challenge=' + sha('x'))).status === 404, '없는 로그인 방식을 받아 줬어요')

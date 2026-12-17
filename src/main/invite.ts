@@ -11,6 +11,7 @@ import fs from 'fs'
 import path from 'path'
 import { domainProblem, refreshDomain, setDomainOffline } from './domain'
 import { originalPort } from './tempport'
+import { track, trackOnce } from './usage'
 import { closeAllTunnels, closeTunnel, linkTunnel, markTunnelUsed, onTunnelHealth, openTunnel, tunnelLinked, wasTunnelUsed } from './tunnel'
 
 const status = new Map<string, InviteStatus>() // 서버 폴더 -> 초대 상태
@@ -150,6 +151,8 @@ async function open(folderPath: string, name: string): Promise<void> {
     const manualIp = result.reason === 'double-nat' || useTunnelNow ? null : await manualAddress(folderPath, port, bedrock)
     if (status.get(folderPath)?.state !== 'opening') return
     if (manualIp) {
+      track('net-manual') // 공유기에서 직접 열어 둔 포트로 밖에서 접속됨
+      trackOnce('reach')
       markTunnelUsed(folderPath, false)
       set(folderPath, { state: 'open', address: withPort(manualIp, port, bedrock), lan, port })
       void refreshDomain(folderPath).then((host) => setInviteDomain(folderPath, host ? domainAddress(host, port, bedrock) : undefined))
@@ -157,6 +160,7 @@ async function open(folderPath: string, name: string): Promise<void> {
     }
     // 공유기로 못 열면, playit을 연결해 둔 사람은 터널로 연다
     if (useTunnelNow) return openViaTunnel(folderPath, port, lan, result.message)
+    track(`net-fail-${String(result.reason ?? 'unknown').replace(/[^a-z-]/g, '') || 'unknown'}`) // 공유기로 못 열고 터널도 못 쓴 이유 (double-nat 등)
     return set(folderPath, { state: 'failed', message: result.message, lan, port })
   }
   openedPorts.set(folderPath, port)
@@ -186,6 +190,7 @@ async function open(folderPath: string, name: string): Promise<void> {
   )
   if (!result.externalIp) {
     const message = '포트는 열었지만 외부 주소를 알아내지 못했어요.'
+    if (!(tunnelLinked() && !bedrock)) track('net-fail-noip')
     // 주소를 모르면 열어 둔 포트는 쓸 수 없으니 닫고, 터널이 연결돼 있으면 터널로 연다
     if (tunnelLinked() && !bedrock) {
       clearInterval(renewTimers.get(folderPath))
@@ -200,6 +205,7 @@ async function open(folderPath: string, name: string): Promise<void> {
   }
   markTunnelUsed(folderPath, false)
   // 공유기가 포트를 열어 줬다고 해도 윈도우 방화벽이나 통신사가 막으면 밖에서 못 들어온다. 서버가 다 켜지면 바깥에서 한 번 확인한다 (그동안 "확인 중" 표시)
+  track('net-upnp') // 공유기가 자동으로 포트를 열어 줬다 (밖에서 정말 되는지는 아래 확인에서 net-reach / net-blocked)
   set(folderPath, { state: 'open', address: withPort(result.externalIp, port, bedrock), lan, port, ...(udpFailed.length && { udpFailed }), checking: true })
   // 이름 주소를 만들어 뒀으면 지금 IP로 갱신하고, 끝나면 접속 주소를 이름 주소로 보여 준다 (실패해도 IP 주소가 그대로 쓰인다)
   void refreshDomain(folderPath).then((host) => setInviteDomain(folderPath, host ? domainAddress(host, port, bedrock) : undefined))
@@ -242,6 +248,8 @@ async function verifyOpened(folderPath: string, ip: string, port: number, bedroc
   }
   if (!still()) return
   console.log(`[invite] outside check ${ip}:${port}: ${reachable ? 'reachable' : 'blocked'}`)
+  track(reachable ? 'net-reach' : 'net-blocked') // 공유기는 열렸는데 밖에서 실제로 되는지
+  if (reachable) trackOnce('reach')
   if (reachable) {
     appLog(folderPath, '[앱] 밖에서도 접속되는 것을 확인했어요.')
     return done()
@@ -360,6 +368,8 @@ async function openViaTunnel(folderPath: string, port: number, lan: string[], up
     const address = await openTunnel(folderPath, port, isBedrockFolder(folderPath) ? 'bedrock' : 'java')
     if (status.get(folderPath)?.state !== 'opening') return closeTunnel(folderPath) // 그사이 서버가 꺼졌다
     set(folderPath, { state: 'open', address, lan, port, tunnel: true })
+    track('net-tunnel')
+    trackOnce('reach')
     markTunnelUsed(folderPath, true)
     // 이번에 처음 터널로 열었으면 보이스챗 음성은 아직 터널을 안 탄다 (모드가 켤 때 설정을 읽는다)
     if (!isBedrockFolder(folderPath) && voicechatPort(folderPath, port).length && !voiceHostIsTunnel(folderPath))
@@ -368,6 +378,7 @@ async function openViaTunnel(folderPath: string, port: number, lan: string[], up
     void refreshDomain(folderPath, address).then((host) => setInviteDomain(folderPath, host ?? undefined))
   } catch (e) {
     closeTunnel(folderPath)
+    track('net-tunnel-fail')
     set(folderPath, { state: 'failed', message: `${upnpMessage} (터널: ${(e as Error).message})`, lan, port })
   }
 }

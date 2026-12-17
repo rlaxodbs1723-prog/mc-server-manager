@@ -22,7 +22,7 @@ import { getBedrockManage, runBedrockAction } from './bedrockmanage'
 import { getBedrockExperiments, setBedrockExperiment, setBedrockHardcore } from './bedrockexperiments'
 import { checkBedrockUpdate, importBedrockWorld, installBedrockHit, updateBedrock } from './bedrockops'
 import { searchBedrockStore } from './curseforge'
-import { track as trackUsage } from './usage'
+import { initUsageState, track as trackUsage, trackOnce, trackOpen } from './usage'
 // 기능 사용 통계: 이 기능을 쓸 때 "썼다"는 신호만 보낸다 (내용은 보내지 않는다)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const used = <A extends any[], R>(feature: string, fn: (...a: A) => R) => (...a: A): R => (trackUsage(`feature-${feature}`), fn(...a))
@@ -51,7 +51,7 @@ import * as whitelist from './whitelist'
 import { getManageInfo, runAction } from './manage'
 import { getVersions, prewarmVersions } from './mojang'
 import { acceptEula, anyRunning, emitEvent, getLog, getState, onServerEvent, sendCommand, stopAll, stopServer } from './runner'
-import { changeVersion, deleteServer, memoryRange, cancelAutoRestarts, startWithAutoFix, setServerOrder, duplicateServer, renameServer, createServer, patchServerInfo, getSettings, readServerInfo, listServers, cleanupUnfinished, getCleanupReport, resetWorld, saveSettings, serversRoot, startServerAt } from './servers'
+import { changeVersion, trackServerConfig, deleteServer, memoryRange, cancelAutoRestarts, startWithAutoFix, setServerOrder, duplicateServer, renameServer, createServer, patchServerInfo, getSettings, readServerInfo, listServers, cleanupUnfinished, getCleanupReport, resetWorld, saveSettings, serversRoot, startServerAt } from './servers'
 import { assertFree, busyJobs, setOnJobDone, withLock } from './lock'
 import { getSiteStatus } from './sitestatus'
 import { attachNeededBy, runPreflight } from './preflight'
@@ -288,6 +288,7 @@ ipcMain.handle('createServer', async (event, options: CreateServerOptions, taskI
     eta.finish()
     notify('서버를 만들었어요', `${options.name} 서버가 준비됐어요. 눌러서 열어 보세요.`)
     trackUsage(`create-${options.modpackId ? 'modpack' : options.software}`)
+    trackOnce('create')
     return info
   } catch (e) {
     if (!(e instanceof CancelledError)) notify('서버를 만들지 못했어요', `${options.name}: ${friendlyError(e instanceof Error ? e.message.split('\n')[0] : String(e))}`)
@@ -364,10 +365,10 @@ ipcMain.handle('renameServer', (_event, folderPath: string, name: string) => {
   renameServer(target, String(name))
   shareMetaChanged(target)
 })
-ipcMain.handle('duplicateServer', (_event, folderPath: string, name: string) => {
+ipcMain.handle('duplicateServer', used('duplicate', (_event, folderPath: string, name: string) => {
   const target = checkServerFolder(folderPath)
   return withLock(target, '서버 복제', () => duplicateServer(target, String(name)))
-})
+}))
 ipcMain.handle('deleteServer', async (_event, folderPath: string) => {
   const target = checkServerFolder(folderPath)
   if (getState(target) !== 'stopped') throw new Error('서버를 끈 다음에 삭제할 수 있어요.')
@@ -401,6 +402,8 @@ async function startWithChecks(target: string, report: (p: Progress) => void): P
   }
   await startServerAt(target, report)
   trackUsage(`start-${info.software ?? 'vanilla'}`)
+  trackOnce('start')
+  trackServerConfig(target) // 설정 분포(구간으로만)
 }
 setStarter((f) => startWithChecks(f, () => undefined))
 startDiscordNotifications() // 서버 켜짐·꺼짐·튕김·접속을 내 디스코드 채널에 알려 준다 (서버마다 웹후크를 붙여 넣은 경우만)
@@ -419,9 +422,9 @@ ipcMain.handle('autoFixStart', (event, folderPath: string) => {
 ipcMain.handle('stopServer', (_event, folderPath: string, force?: boolean) =>
   stopServer(checkServerFolder(folderPath), !!force)
 )
-ipcMain.handle('sendCommand', (_event, folderPath: string, command: string) =>
+ipcMain.handle('sendCommand', used('console', (_event, folderPath: string, command: string) =>
   sendCommand(checkServerFolder(folderPath), String(command))
-)
+))
 ipcMain.handle('getLog', (_event, folderPath: string) => getLog(checkServerFolder(folderPath)))
 
 ipcMain.handle('getInvite', (_event, folderPath: string) => getInvite(checkServerFolder(folderPath)))
@@ -456,11 +459,11 @@ ipcMain.handle('updateBedrock', (event, folderPath: string) => {
 })
 ipcMain.handle('getBedrockLoopback', () => getLoopbackState())
 ipcMain.handle('getCrossplay', (_event, folderPath: string) => crossplayInfo(checkServerFolder(folderPath)))
-ipcMain.handle('setCrossplay', (_event, folderPath: string, on: boolean) => {
+ipcMain.handle('setCrossplay', used('crossplay', (_event, folderPath: string, on: boolean) => {
   const target = checkServerFolder(folderPath)
   if (getState(target) !== 'stopped') throw new Error(tr('서버를 끄고 바꿔 주세요.'))
   return withLock(target, '같이 접속 설정', () => setCrossplay(target, !!on, (progress) => emitEvent({ type: 'crossplayProgress', folderPath: target, progress })))
-})
+}))
 ipcMain.handle('allowBedrockLoopback', () => allowLoopback())
 ipcMain.handle('getBedrockExperiments', (_event, folderPath: string) => getBedrockExperiments(checkServerFolder(folderPath)))
 ipcMain.handle('setBedrockHardcore', (_event, folderPath: string, on: boolean) => setBedrockHardcore(checkServerFolder(folderPath), !!on))
@@ -526,15 +529,15 @@ ipcMain.handle('getGameRuleLang', (_event, folderPath: string) =>
   isBedrockFolder(checkServerFolder(folderPath)) ? {} : getGameRuleLang(readServerInfo(checkServerFolder(folderPath)).mcVersion).catch(() => ({})) // 못 받으면 앱의 이름을 쓴다 (배드락은 자바 번역이 없다)
 )
 ipcMain.handle('getSettings', (_event, folderPath: string) => getSettings(checkServerFolder(folderPath)))
-ipcMain.handle('saveSettings', (_event, folderPath: string, settings: SaveSettings) =>
+ipcMain.handle('saveSettings', used('settings', (_event, folderPath: string, settings: SaveSettings) =>
   saveSettings(checkServerFolder(folderPath), settings ?? {})
-)
+))
 ipcMain.handle('getHardcore', (_event, folderPath: string) => getHardcore(checkServerFolder(folderPath)))
 ipcMain.handle('setHardcore', (_event, folderPath: string, on: boolean) => setHardcore(checkServerFolder(folderPath), !!on))
-ipcMain.handle('resetWorld', (_event, folderPath: string, keepPacks?: boolean) => {
+ipcMain.handle('resetWorld', used('world-reset', (_event, folderPath: string, keepPacks?: boolean) => {
   const target = checkServerFolder(folderPath)
   return withLock(target, '월드 리셋', () => resetWorld(target, keepPacks !== false))
-})
+}))
 ipcMain.handle('listBackups', (_event, folderPath: string) => listBackups(checkServerFolder(folderPath)))
 ipcMain.handle('createBackup', used('backup', (_event, folderPath: string) => {
   const target = checkServerFolder(folderPath)
@@ -633,9 +636,9 @@ ipcMain.handle('createEntry', (_event, folderPath: string, rel: string, name: st
 )
 ipcMain.handle('revealEntry', (_event, folderPath: string, rel: string) => revealEntry(checkServerFolder(folderPath), String(rel ?? '')))
 ipcMain.handle('readConfigFile', (_event, folderPath: string, rel: string) => readConfigFile(checkServerFolder(folderPath), String(rel)))
-ipcMain.handle('writeConfigFile', (_event, folderPath: string, rel: string, text: string, expectedModified?: number) =>
+ipcMain.handle('writeConfigFile', used('config-edit', (_event, folderPath: string, rel: string, text: string, expectedModified?: number) =>
   writeConfigFile(checkServerFolder(folderPath), String(rel), String(text ?? ''), expectedModified == null ? undefined : Number(expectedModified))
-)
+))
 ipcMain.handle('setCurseForgeKey', (_event, key: string) => setCurseForgeKey(String(key)))
 ipcMain.handle('searchMaps', (_event, query: string, sort: MapSort, offset: number) =>
   searchMaps(String(query ?? ''), sort, Number(offset) || 0)
@@ -646,17 +649,17 @@ ipcMain.handle('prepareMap', (event, modId: number, fileId: number, title: strin
   runCancellable('map-download', () => prepareMap(Number(modId), Number(fileId), String(title ?? ''), (done, total) => event.sender.send('mapProgress', { done, total })))
 )
 ipcMain.handle('cancelMap', () => cancelTask('map-download'))
-ipcMain.handle('importWorld', (_event, folderPath: string, source: string) => {
+ipcMain.handle('importWorld', used('world-import', (_event, folderPath: string, source: string) => {
   const target = checkServerFolder(folderPath)
   return withLock(target, '월드 가져오기', () => importWorld(target, String(source), readServerInfo(target).mcVersion))
-})
+}))
 ipcMain.handle('getWhitelist', (_event, folderPath: string) => whitelist.getWhitelist(checkServerFolder(folderPath)))
 ipcMain.handle('setWhitelistEnabled', (_event, folderPath: string, enabled: boolean) =>
   whitelist.setWhitelistEnabled(checkServerFolder(folderPath), !!enabled)
 )
-ipcMain.handle('addWhitelist', (_event, folderPath: string, name: string) =>
+ipcMain.handle('addWhitelist', used('whitelist', (_event, folderPath: string, name: string) =>
   whitelist.addWhitelist(checkServerFolder(folderPath), String(name))
-)
+))
 ipcMain.handle('removeWhitelist', (_event, folderPath: string, name: string) =>
   whitelist.removeWhitelist(checkServerFolder(folderPath), String(name))
 )
@@ -805,6 +808,7 @@ if (!app.requestSingleInstanceLock()) {
 
 app.whenReady().then(async () => {
   if (!app.hasSingleInstanceLock()) return
+  initUsageState() // "처음 켠 날"을 다른 파일이 생기기 전에 정한다 (익명 사용 통계, usage.ts)
   // 새 버전이 있으면 화면을 띄우기 전에 받아서 설치하고 다시 켠다 (켜졌다가 갑자기 꺼지지 않게)
   if (await updateAtLaunch(startedHidden())) return
   // 윈도우 알림·작업 표시줄이 이 앱을 알아보는 이름. 개발용은 따로 둔다
@@ -828,8 +832,7 @@ app.whenReady().then(async () => {
   step('share-host', () => initShareHost(listServers(true).map((s) => s.folderPath)))
   step('share-client', () => initShareClient())
   void refreshAccount() // 저장된 로그인이 아직 살아 있는지
-  trackUsage('open')
-  trackUsage(`ver-${app.getVersion()}`)
+  trackOpen() // 켠 횟수·앱 버전·설치 후 며칠째인지(구간)
   // 버그 제보 답장: 켜고 1분 뒤, 그 뒤로 30분마다 묻는다
   const replies = (): void => void checkBugReplies(() => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('bugReplies')))
   setTimeout(replies, 60_000)

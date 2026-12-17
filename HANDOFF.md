@@ -85,6 +85,15 @@ CurseForge 앱 Instances 폴더에서 막힌 모드를 자동으로 복사해 �
   - 자바+배드락 같이 접속(구현됨, 미출시·미커밋): 서버 설정 > 접속 탭 스위치(Paper·Purpur 1.14~26.3만(1.12.2는 Geyser가 안 켜짐), 26.4는 Geyser 안 켜짐). src/main/crossplay.ts가 Geyser·Floodgate(download.geysermc.org)·ViaVersion(Modrinth)을 plugins에 받고 Geyser config(NetherNet, 포트 19132 TCP+UDP 둘 다 UPnP로 엶; raknet 전용은 Geyser에서 제거됨)를 만들어 줌. 끌 때 jar 삭제. invite.ts udpPortsOf가 UPnP로 UDP 포트도 엶. 실험: Paper 26.4는 Geyser·Floodgate가 안 켜짐(26.4 이상 막음; 26.3은 시험으로 켜짐 확인), 1.21.8은 ViaVersion 넣으면 정상. 접속 확인(2026-12-11): 자바·배드락 둘 다 이름 주소(포트 19132)로 들어감 — 단 집 안(같은 네트워크)에서만 확인함. 다른 인터넷(밖)에서 UPnP로 TCP·UDP 19132가 열려 들어오는지는 아직 시험 필요. 서버를 켤 때마다 새 Geyser 빌드가 있으면 자동 교체(updateCrossplay). 터널(playit) 사용자는 배드락 불가라 만들기 창에서 경고. Purpur·1.14~1.19는 미시험. playit UDP 안 돼서 터널로는 배드락 불가.
 - 출시 때 할 일: 패치노트(형식은 메모리), HANDOFF.md·개인 인수인계 문서 갱신, 새 파일 Drive 업로드
 
+## 통계 사이트 확장 (2026-12-17 만듦, 아직 커밋·출시 안 함)
+- 앱이 더 보내는 익명 신호(`src/main/usage.ts`, GoatCounter 이벤트 `app-*`): `age-<구간>`(설치 후 며칠째: d0·d1-7·d8-30·d31p·old=이 통계 전부터 쓰던 사람), `fun-open/create/start/reach`(설치마다 한 번만, legacy는 안 보냄), `net-upnp/manual/reach/blocked/tunnel/tunnel-fail/fail-<이유>`(invite.ts), `ok-/fail-/crash-<앱버전>`(servers.ts: 켜짐·켜다 꺼짐·켜진 뒤 튕김), `err-<원인 slug>`(crashSlug), `cfg-mem/mc/mods/pack/port/xplay-<구간>`(trackServerConfig, 앱을 켠 동안 서버마다 한 번). `used()`로 센 기능 추가: console, settings, world-reset, world-import, whitelist, config-edit, duplicate, crossplay. 설치 번호(ID)는 없다. 처음 켠 날·보낸 단계는 userData/usage-state.json에만 있다. 개인정보 처리방침(docs/privacy.html) 문구도 고침.
+- 해석 계산은 `relay/insights.mjs`(순수 함수, 시험 `tests/stats.mjs`, npm test가 같이 돌림): 유입 경로 이름 정리, 버전 점유율·도달 속도, 버전별 켜기 성공률, 퍼널, 접속 성공률, 전주 대비, 주별 합계, 이상 징후(어제 vs 그 전 7일), 매일 기록 합치기, 문장 만들기. `relay/stats.mjs`의 `usage()`가 새 필드(daily·verDaily·netRows 등)를 주고 `buildInsights()`가 해석을 만든다. 화면(`relay/stats-page.mjs`)에 탭 추가: 접속·품질, 사용자, 버전, 비교·추이 + 요약 맨 위 "한눈에", 앱 사용에 설정 분포, 사이트에 유입 경로별 다운로드 전환.
+- 매일 기록: `.github/workflows/stats-snapshot.yml`(한국 시간 01:20)이 `build-tools/stats-snapshot.mjs`로 `stats-data` 가지(main과 별개)의 `daily.json`(날짜별 숫자)과 `downloads.csv`를 쌓고, 이상 징후는 디스코드 웹후크로 알린다. 저장소 Secrets에 `STATS_PASSWORD`(필수), `STATS_ALERT_WEBHOOK`(선택)을 사용자가 넣어야 돈다. 예전 `stats/downloads.csv`는 2026-10-12에 멈춰 있었다(윈도우 작업 스케줄러 의존).
+- 로그인 중계(`share/auth.mjs`): 계정에 `seen`(하루 한 번) 추가, `/api/auth/stats`에 active7d·active30d·old7·back7. **중계 배포는 사용자가 share 폴더에서 `npx wrangler deploy`**를 해야 반영됨.
+- 사이트(`docs/index.html`): 큰 다운로드 버튼이 유입 경로 이름을 붙여 `download-naver` 등으로 센다.
+- 확인한 것: typecheck, npm test 75/75(통계 13개 포함), share-room·share-auth, 화면 렌더 스모크(가짜 자료·빈 자료·오류), 스냅샷 스크립트 로컬 시험(알림 중복 방지 포함). 확인 못 한 것: 실제 GoatCounter 한도, 실제 Actions 실행, 앱 설치본에서 이벤트가 오는지, 사이트 버튼 클릭 이벤트.
+- 12번(필터·상세 조회·CSV)은 사용자가 빼라고 해서 안 만듦.
+
 ## 남은 일
 0. 1.0.9를 GitHub에 안 올렸으면 지금 커밋까지 넣어 다시 빌드할지 사용자에게 물을 것. 상자·드래곤 머리 방향은 사용자가 앱을 껐다 켠 뒤 확인 대기 중
 1. 후보: 단축키, 디스코드 알림, 방패·배너 무늬, 플레이어 머리 실제 스킨, 알림함 30분마다·사용 통계 하루 한 번(한도 아끼기)
