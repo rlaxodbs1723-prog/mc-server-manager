@@ -52,8 +52,32 @@ async function onlineServers() {
   return { online: row.online ?? 0, records: row.records ?? 0, day: row.day ?? 0, week: row.week ?? 0 }
 }
 
+// 자체 중계 사용량 (사이트 통계의 out.relay와 같은 모양): 이름 주소처럼 wrangler로 D1을 읽는다
+async function d1(sql) {
+  const wrangler = findWrangler()
+  if (!wrangler) throw new Error('wrangler가 없어요. 터미널에서 npx wrangler login을 한 번 해 주세요')
+  const out = await new Promise((resolve, reject) =>
+    execFile(process.execPath, [wrangler, 'd1', 'execute', 'cubepanel-names', '--remote', '--json', '--command', sql], { cwd: root, timeout: 60_000, windowsHide: true }, (err, stdout) =>
+      err ? reject(new Error('중계 자료를 못 읽었어요. 터미널에서 npx wrangler login을 해 주세요')) : resolve(stdout)
+    )
+  )
+  return JSON.parse(out.slice(out.indexOf('[')))[0].results ?? []
+}
+async function relayUsage() {
+  const since = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new Error('날짜 오류')
+  // 표가 아직 없으면(중계를 아무도 안 썼으면) 빈 자료로 본다
+  const safe = (sql) => d1(sql).catch((e) => (/no such table/i.test(String(e?.message)) ? [] : Promise.reject(e)))
+  const [days, top, leases] = await Promise.all([
+    safe(`SELECT day, SUM(up) AS up, SUM(down) AS down, COUNT(*) AS owners FROM relay_usage WHERE day >= '${since}' GROUP BY day ORDER BY day`),
+    safe(`SELECT owner, SUM(up) + SUM(down) AS bytes FROM relay_usage WHERE day >= '${since}' GROUP BY owner ORDER BY bytes DESC LIMIT 10`),
+    safe('SELECT COUNT(DISTINCT owner) AS owners, COUNT(*) AS ports FROM relay_leases')
+  ])
+  return { days, top, leases: leases[0] ?? { owners: 0, ports: 0 } }
+}
+
 async function collect() {
-  const [d, a, u, o] = await Promise.allSettled([downloads(), accounts(), usage(), onlineServers()])
+  const [d, a, u, o, r] = await Promise.allSettled([downloads(), accounts(), usage(), onlineServers(), relayUsage()])
   // 매일 기록(GitHub Actions)이 쌓은 날짜별 숫자: 있으면 30일을 넘는 비교와 이상 징후에 쓴다
   const stored = await fetch('https://raw.githubusercontent.com/rlaxodbs1723-prog/mc-server-manager/stats-data/daily.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
   const at = new Date().toISOString()
@@ -62,7 +86,8 @@ async function collect() {
     downloads: d.status === 'fulfilled' ? d.value : { error: String(d.reason?.message ?? d.reason) },
     accounts: a.status === 'fulfilled' ? a.value : { error: String(a.reason?.message ?? a.reason) },
     usage: u.status === 'fulfilled' ? u.value : { error: String(u.reason?.message ?? u.reason) },
-    servers: o.status === 'fulfilled' ? o.value : { error: String(o.reason?.message ?? o.reason) }
+    servers: o.status === 'fulfilled' ? o.value : { error: String(o.reason?.message ?? o.reason) },
+    relay: r.status === 'fulfilled' ? r.value : { error: String(r.reason?.message ?? r.reason) }
   }
   if (!out.usage.error) out.insights = buildInsights(out.usage, stored.series ?? {}, at.slice(0, 10))
   return out
