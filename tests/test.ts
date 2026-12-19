@@ -20,6 +20,7 @@ import { getManageInfo, runAction } from '../src/main/manage'
 import { listGameRules, setGameRule, UNKNOWN_HELP } from '../src/main/gamerules'
 import { addWhitelist, getWhitelist, removeWhitelist, setWhitelistEnabled } from '../src/main/whitelist'
 import { getInvite } from '../src/main/invite'
+import { geyserJar, setGeyserAdvertise } from '../src/main/crossplay'
 import { getPlayerHistory } from '../src/main/playerlog'
 import { getHardcore, setHardcore } from '../src/main/hardcore'
 import { importWorld, listSaves, openDroppedWorld, prepareMap } from '../src/main/worldimport'
@@ -114,6 +115,25 @@ async function quick(): Promise<void> {
   await check('자바 옵션: GC를 고르면 Aikar 옵션을 빼야 한다고 안다', () => {
     expect(picksGc(['-XX:+UseZGC']), 'ZGC를 못 알아봤어요')
     expect(!picksGc(['-Dfoo=1']), 'GC가 아닌데 GC라고 했어요')
+  })
+  await check('Geyser: 중계 주소를 알릴 주소에 넣고 빼며, 이름이 다른 Geyser도 알아본다', () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'geyser-'))
+    const f = path.join(d, 'plugins', 'Geyser-Spigot', 'config.yml')
+    fs.mkdirSync(path.dirname(f), { recursive: true })
+    fs.writeFileSync(f, 'bedrock:\n  port: 19132\njava:\n  auth-type: floodgate\n')
+    setGeyserAdvertise(d, 'relay.cubepanel.kr:30253')
+    expect(readYamlValue(fs.readFileSync(f, 'utf8'), ['bedrock', 'port']) === '19132' && fs.readFileSync(f, 'utf8').includes("advertise-addresses: ['relay.cubepanel.kr:30253']"), `짧은 설정에 못 넣었어요: ${fs.readFileSync(f, 'utf8')}`)
+    setGeyserAdvertise(d, 'relay.cubepanel.kr:30999')
+    expect(fs.readFileSync(f, 'utf8').match(/advertise-addresses/g)?.length === 1 && fs.readFileSync(f, 'utf8').includes('30999'), '주소를 못 바꿨어요')
+    setGeyserAdvertise(d, null)
+    expect(fs.readFileSync(f, 'utf8').includes('advertise-addresses: []'), '중계 주소를 못 뺐어요')
+    fs.writeFileSync(f, 'bedrock:\n  signaling:\n    advertise-addresses: [my.host:19132]\n')
+    setGeyserAdvertise(d, null)
+    expect(fs.readFileSync(f, 'utf8').includes('[my.host:19132]'), '사용자가 넣은 주소를 지웠어요')
+    expect(geyserJar(d) === null, 'Geyser가 없는데 있다고 했어요')
+    fs.writeFileSync(path.join(d, 'plugins', 'Geyser-Spigot-2.5.jar'), '')
+    expect(geyserJar(d) === 'Geyser-Spigot-2.5.jar', '이름이 다른 Geyser를 못 알아봤어요')
+    fs.rmSync(d, { recursive: true, force: true })
   })
   await check('YAML: 주석·줄바꿈(CRLF)을 지키며 값만 바꾼다', () => {
     const text = '# 설명\r\nsettings:\r\n  # 안쪽 설명\r\n  max-players: 20\r\n  motd: hi\r\n'

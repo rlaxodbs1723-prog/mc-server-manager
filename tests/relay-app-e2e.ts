@@ -97,7 +97,8 @@ async function main(): Promise<void> {
     await sleep(26000)
     ok(events.includes('down'), `서버가 죽으면 끊김으로 알림 (${events.join(',')})`)
     frps = run(path.join(BIN, 'frps.exe'), ['-c', path.join(TMP, 'frps.toml')])
-    await sleep(9000)
+    // frpc는 끊긴 뒤 점점 늦게 다시 시도해서(10초 넘게 걸리기도 한다) 정해진 시간 대신 최대 60초까지 기다린다
+    for (let i = 0; i < 30 && !events.includes('up'); i++) await sleep(2000)
     ok(events.includes('up'), `서버가 돌아오면 다시 연결됨으로 알림 (${events.join(',')})`)
     ok((await tcp(r2.ports.java as number)) === 'hi', '돌아온 뒤 접속이 다시 됨')
     closeAllRelays()

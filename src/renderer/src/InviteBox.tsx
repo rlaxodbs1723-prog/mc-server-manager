@@ -1,4 +1,4 @@
-import { AlertTriangle, Copy, Info, Pencil, Radar } from 'lucide-react'
+import { AlertTriangle, Copy, Info, Pencil } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { InviteStatus } from '../../shared-types'
@@ -11,7 +11,6 @@ import { cleanError, IS_MAC } from './util'
 export default function InviteBox({ folderPath, bedrock = false }: { folderPath: string; bedrock?: boolean }) {
   const toast = useToast()
   const [invite, setInvite] = useState<InviteStatus>({ state: 'off' })
-  const [checking, setChecking] = useState(false)
   const [help, setHelp] = useState(false)
   const [showJoin, setShowJoin] = useState(false) // 배드락 접속 방법 안내
   const [showDomain, setShowDomain] = useState(false) // 이름 주소 변경
@@ -43,19 +42,6 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
     const t = setTimeout(() => setSlow(true), 8000)
     return () => clearTimeout(t)
   }, [invite.state])
-
-  async function check() {
-    setChecking(true)
-    try {
-      const r = await window.api.checkReachable(folderPath)
-      if (r.ok) toast(r.message, 'success')
-      else setHelp(true) // 실패하면 빨간 표시로 바뀌고, 원인과 터널로 여는 법을 바로 보여 준다
-    } catch (e) {
-      toast(cleanError(e), 'error')
-    } finally {
-      setChecking(false)
-    }
-  }
 
   if (invite.state === 'off') return null
   // 친구가 공유해 준 서버: 주소 보기·복사만 (주소 바꾸기·포트 확인·이 컴퓨터용 주소는 방장 쪽 일이다)
@@ -89,6 +75,7 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
   const shownHost = bedrock ? shown.replace(/:\d+$/, '') : shown // 배드락은 주소와 포트를 나눠서 보여 준다
   const joinPort = Number(/:(\d+)$/.exec(shown)?.[1]) || port
   return (
+    <span className="invite-stack">
     <span className="invite-inline" title={`접속 주소${invite.domain ? ` (숫자 주소: ${invite.address})` : ''}\n${lanHint}`}>
       <b>{shownHost}</b>
       {invite.udpFailed?.length ? (
@@ -107,12 +94,7 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
           {`임시 포트 ${invite.port}`}
         </span>
       )}
-      {invite.checking && (
-        <span className="invite-checking" title="공유기 포트는 열렸어요. 서버가 다 켜지면 다른 곳(인터넷 바깥)에서 정말 접속되는지 한 번 확인해요. 윈도우 방화벽이나 통신사가 막고 있으면 여기서 드러나요.">
-          <span className="spinner" />
-          밖에서 접속 확인 중…
-        </span>
-      )}
+      {/* 밖에서 접속 확인은 뒤에서 조용히 한다 (안 되면 그때만 알린다). 확인 중에는 레이더 버튼만 잠근다 */}
       {invite.domainError && (
         <span className="name-bad" title={invite.domainError}>
           이름 주소 연결 안 됨
@@ -132,26 +114,6 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
           <Pencil size={13} />
         </button>
       )}
-      {/* 자바 서버 + Geyser를 중계로 열었으면 배드락 친구는 중계 주소와 다른 포트로 들어온다 (이름 주소의 자동 포트 찾기를 배드락은 못 쓴다) */}
-      {/* 이름 주소가 있으면 배드락 친구도 그 이름 + 이 포트로 들어온다 (이름이 중계 서버 IP를 가리킨다) */}
-      {!bedrock && invite.bedrockJoin && (() => {
-        const bHost = invite.domain ?? invite.bedrockJoin.host
-        const bPort = invite.bedrockJoin.port
-        return (
-          <>
-            <span title={`배드락 친구는 서버 추가에서 주소 ${bHost}, 포트 ${bPort}를 넣어요. 자바 친구는 포트 없이 주소만 넣으면 돼요.`}>배드락 포트 : {bPort}</span>
-            <button
-              onClick={async () => {
-                await window.api.copyText(String(bPort))
-                toast(`포트 ${bPort}를 복사했어요. 배드락 친구는 서버 주소에 ${bHost}, 포트에 ${bPort}를 넣으면 돼요.`)
-              }}
-              title="배드락 포트 복사"
-            >
-              <Copy size={14} />
-            </button>
-          </>
-        )
-      })()}
       {/* 배드락은 게임에서 주소와 포트를 따로 넣어야 해서, 포트를 주소 옆에 따로 보여 준다 */}
       {bedrock && (
         <>
@@ -170,33 +132,52 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
       {/* 방장이 바깥 주소로 들어가면 공유기에 따라 타임아웃이 나서, 이 컴퓨터용 주소를 따로 보여 준다 */}
       {!remote && (
       <>
-      <button
-        className="invite-self"
-        onClick={async () => {
-          await window.api.copyText(localAddr)
-          toast(`${localAddr}를 복사했어요. 이 컴퓨터에서 접속할 때 쓰세요!`)
-        }}
-        title={`이 컴퓨터에서 접속할 때는 이 주소를 쓰세요 (눌러서 복사) · ${lanHint}`}
-      >
-        내 접속: {localAddr}
-      </button>
-      <button
-        onClick={() =>
-          bedrock
-            ? setShowJoin(true)
-            : toast(`이 컴퓨터에서 마인크래프트로 접속할 때는 바깥 주소 대신 "${localAddr}"를 입력하세요. 같은 와이파이의 다른 컴퓨터는 ${invite.lan.length ? invite.lan.map((ip) => ip + suffix).join(' 또는 ') : '이 컴퓨터의 내부 주소'}를 쓰고, 다른 곳의 플레이어는 위의 접속 주소를 쓰면 돼요.${suffix ? ' 서버 포트가 기본(25565)이 아니라서 :' + port + '까지 꼭 써야 해요.' : ''}`)}
-        title="이 주소를 언제 쓰는지 알려 줘요"
-      >
-        <Info size={14} />
-      </button>
-      <button onClick={check} disabled={checking || !!invite.checking} title="밖에서 접속되는지 확인">
-        {checking ? <span className="spinner" /> : <Radar size={14} />}
-      </button>
+      {/* 배드락 서버는 접속 방법(주소·포트 따로 넣기)이 헷갈려서 안내 버튼을 둔다. 자바는 ⓘ·접속 확인 버튼 없이 주소만 (밖에서 접속 확인은 켤 때 앱이 알아서 한다) */}
+      {bedrock && (
+        <button onClick={() => setShowJoin(true)} title="배드락으로 접속하는 방법">
+          <Info size={14} />
+        </button>
+      )}
       </>
       )}
       {/* 접속 주소 줄 안에 그리면 줄의 파란 글씨·작은 버튼 모양이 창에 묻어서, 화면 맨 바깥에 그린다 */}
       {showDomain && createPortal(<DomainDialog folderPath={folderPath} onClose={() => setShowDomain(false)} />, document.body)}
       {showJoin && <BedrockJoinHelp address={invite.domain ?? invite.address} port={port} lan={invite.lan.map((ip) => ip.replace(/:\d+$/, ''))} tunnel={!!invite.tunnel} onClose={() => setShowJoin(false)} />}
+    </span>
+    {/* 두 번째 줄: 배드락 친구용 포트와 이 컴퓨터용 주소 (한 줄에 다 넣으면 주소가 잘린다) */}
+    {!remote || (!bedrock && invite.bedrockJoin) ? (
+      <span className="invite-sub">
+        {/* 자바 서버 + Geyser를 중계로 열었으면 배드락 친구는 중계 주소와 다른 포트로 들어온다 (이름 주소의 자동 포트 찾기를 배드락은 못 쓴다) */}
+        {/* 이름 주소가 있으면 배드락 친구도 그 이름 + 이 포트로 들어온다 (이름이 중계 서버 IP를 가리킨다) */}
+        {!bedrock && invite.bedrockJoin && (() => {
+          const bHost = invite.domain ?? invite.bedrockJoin.host
+          const bPort = invite.bedrockJoin.port
+          return (
+            <button
+              onClick={async () => {
+                await window.api.copyText(String(bPort))
+                toast(`포트 ${bPort}를 복사했어요. 배드락 친구는 서버 주소에 ${bHost}, 포트에 ${bPort}를 넣으면 돼요.`)
+              }}
+              title={`배드락 친구는 서버 추가에서 주소 ${bHost}, 포트 ${bPort}를 넣어요. 자바 친구는 포트 없이 주소만 넣으면 돼요. (눌러서 포트 복사)`}
+            >
+              배드락 포트 : {bPort}
+            </button>
+          )
+        })()}
+        {!remote && (
+          <button
+            className="invite-self"
+            onClick={async () => {
+              await window.api.copyText(localAddr)
+              toast(`${localAddr}를 복사했어요. 이 컴퓨터에서 접속할 때 쓰세요!`)
+            }}
+            title={`이 컴퓨터에서 접속할 때는 이 주소를 쓰세요 (눌러서 복사) · ${lanHint}`}
+          >
+            내 접속: {localAddr}
+          </button>
+        )}
+      </span>
+    ) : null}
     </span>
   )
 }

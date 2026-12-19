@@ -573,9 +573,15 @@ button.player.history .hint { flex-shrink: 0; white-space: nowrap; }
 .server-head .subline > span { white-space: nowrap; }
 .server-head .subline > .sw-ver { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex-shrink: 100; }
 .server-head .subline > .pill { flex-shrink: 0; }
-.server-head .subline > .invite-inline { flex-shrink: 1; } /* 버전 글자가 다 줄어도 모자라면 주소 칸도 줄어서 오른쪽 버튼과 안 겹친다 */
+.server-head .subline > .invite-stack { flex-shrink: 1; } /* 버전 글자가 다 줄어도 모자라면 주소 칸도 줄어서 오른쪽 버튼과 안 겹친다 */
 .server-head .title { overflow: hidden; }
 .head-actions { flex-shrink: 0; }
+.invite-stack { position: relative; display: inline-flex; min-width: 0; margin-left: 12px; } /* 파란 주소 칸은 원래 줄에 두고, 작은 줄은 그 바로 위에 띄운다 (줄 높이가 안 바뀐다) */
+.invite-stack > .invite-inline { max-width: 100%; }
+.invite-sub { position: absolute; left: 0; bottom: calc(100% + 1px); display: inline-flex; align-items: center; gap: 2px; padding-left: 10px; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.invite-sub button { display: grid; place-items: center; height: 20px; min-width: 20px; padding: 0 4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.invite-sub button:hover { background: rgba(255, 255, 255, 0.08); color: var(--text-2); }
+.invite-sub > span + button + button, .invite-sub > button + button { margin-left: 8px; }
 .invite-inline { display: inline-flex; align-items: center; gap: 2px; min-width: 0; padding: 2px 4px 2px 10px; border-radius: 8px; background: var(--primary-soft); color: var(--primary); font-size: 13px; }
 .invite-inline b { font-weight: 700; margin-right: 4px; overflow: hidden; text-overflow: ellipsis; user-select: text; flex-shrink: 1; min-width: 0; } /* 자리가 모자라면 주소 대신 옆의 버전 글자가 줄어든다 */
 .invite-inline button { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; flex-shrink: 0; }

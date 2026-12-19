@@ -1,6 +1,6 @@
 // 플레이어 초대: 서버가 켜지면 공유기 포트를 열고 접속 주소를 알려 주고, 꺼지면 포트를 닫는다.
 import type { InviteStatus, ServerEvent } from '../shared-types'
-import { appLog, getState, onServerEvent, serverPort } from './runner'
+import { appLog, getState, onServerEvent, sendQuiet, serverPort } from './runner'
 import { notify } from './notify'
 import { HEADERS } from './download'
 import { closePort, isPrivate, localIPv4, openPort, publicIpFromWeb } from './upnp'
@@ -235,6 +235,7 @@ async function open(folderPath: string, name: string): Promise<void> {
   markTunnelUsed(folderPath, false)
   markRelayUsed(folderPath, false)
   closeRelay(folderPath) // 지난번에 미리 열어 둔 중계는 이번엔 필요 없다 (공유기가 열어 줬다)
+  void dropRelayAdvertise(folderPath)
   // 공유기가 포트를 열어 줬다고 해도 윈도우 방화벽이나 통신사가 막으면 밖에서 못 들어온다. 서버가 다 켜지면 바깥에서 한 번 확인한다 (그동안 "확인 중" 표시)
   track('net-upnp') // 공유기가 자동으로 포트를 열어 줬다 (밖에서 정말 되는지는 아래 확인에서 net-reach / net-blocked)
   set(folderPath, { state: 'open', address: withPort(result.externalIp, port, bedrock), lan, port, ...(udpFailed.length && { udpFailed }), checking: true })
@@ -415,10 +416,35 @@ async function openViaTunnel(folderPath: string, port: number, lan: string[], up
 }
 
 // 자체 중계로 연다. 열렸으면 true (서버가 그사이 꺼졌어도 true: 더 할 일이 없다), 못 열었으면 false
+async function advertiseWhenReady(folderPath: string, address: string, seq: number): Promise<void> {
+  for (let i = 0; i < 150 && getState(folderPath) === 'starting'; i++) await new Promise((r) => setTimeout(r, 2000))
+  if (getState(folderPath) !== 'running' || geyserAdvertised(folderPath, address)) return
+  if (openSeq.get(folderPath) !== seq || !(getInvite(folderPath) as { relay?: boolean }).relay) return // 기다리는 사이 중계를 닫고 공유기로 갈아탔다
+  setGeyserAdvertise(folderPath, address)
+  if (geyserAdvertised(folderPath, address)) sendQuiet(folderPath, 'geyser reload')
+}
+
+// 중계를 닫고 공유기로 열게 됐을 때: Geyser가 아직 중계 주소를 알리고 있으면 빼고 다시 읽힌다 (안 그러면 배드락 친구가 닫힌 중계로 보내져서 못 들어온다)
+async function dropRelayAdvertise(folderPath: string): Promise<void> {
+  const f = path.join(folderPath, 'plugins', 'Geyser-Spigot', 'config.yml')
+  const ours = (): boolean => {
+    try {
+      return /advertise-addresses:[^\r\n]*relay\.cubepanel\.kr/.test(fs.readFileSync(f, 'utf8'))
+    } catch {
+      return false
+    }
+  }
+  if (!ours()) return
+  for (let i = 0; i < 150 && getState(folderPath) === 'starting'; i++) await new Promise((r) => setTimeout(r, 2000))
+  if (!ours()) return
+  setGeyserAdvertise(folderPath, null)
+  if (getState(folderPath) === 'running') sendQuiet(folderPath, 'geyser reload')
+}
+
 // Geyser 설정에 이 중계 주소가 이미 들어가 있는지 (켜기 전에 넣었으면 이번에 바로 배드락 친구가 들어올 수 있다)
 function geyserAdvertised(folderPath: string, address: string): boolean {
   try {
-    return fs.readFileSync(path.join(folderPath, 'plugins', 'Geyser-Spigot', 'config.yml'), 'utf8').includes(address)
+    return fs.readFileSync(path.join(folderPath, 'plugins', 'Geyser-Spigot', 'config.yml'), 'utf8').includes(`'${address}'`) // 따옴표까지 봐서 :3702와 :37024를 헷갈리지 않는다
   } catch {
     return false
   }
@@ -438,7 +464,9 @@ async function openViaRelay(folderPath: string, port: number, lan: string[], seq
     markRelayUsed(folderPath, true)
     markTunnelUsed(folderPath, false)
     if (voicechatPort(folderPath, port).length && !voiceHostIsTunnel(folderPath)) appLog(folderPath, '[앱] 보이스챗은 서버를 한 번 껐다 켜면 중계로 이어져요.')
-    if (ports.geyser && !geyserAdvertised(folderPath, `${host}:${ports.geyser}`)) appLog(folderPath, '[앱] 배드락 친구는 서버를 한 번 껐다 켜면 중계로 들어올 수 있어요.')
+    // 켜기 전에 중계 주소를 못 넣었으면(이 서버에서 중계를 처음 쓸 때) 서버가 다 켜진 뒤에 넣고 Geyser만 다시 읽힌다 (서버는 끄지 않는다)
+    // 다 켜지기 전에는 Geyser가 설정 파일을 새로 써서 넣은 값이 지워지고, 명령도 오류가 난다
+    if (ports.geyser) void advertiseWhenReady(folderPath, `${host}:${ports.geyser}`, seq)
     void refreshDomain(folderPath, address, { geyser: !!ports.geyser }).then((h) => setInviteDomain(folderPath, h ?? undefined))
     void verifyRelay(folderPath, address, port, lan, seq)
     if (upgrade) void upgradeFromRelay(folderPath, port, lan, seq)
@@ -497,6 +525,7 @@ async function verifyRelay(folderPath: string, address: string, port: number, la
   }
   const message = '자체 중계 서버로 연결했는데 밖에서 접속되지 않아요.'
   closeRelay(folderPath)
+  void dropRelayAdvertise(folderPath)
   markRelayUsed(folderPath, false)
   if (tunnelLinked()) void openViaTunnel(folderPath, port, lan, message)
   else set(folderPath, { state: 'failed', message, lan, port })
@@ -508,6 +537,7 @@ async function upgradeFromRelay(folderPath: string, port: number, lan: string[],
   const ip = await manualAddress(folderPath, port, false, isRelay).catch(() => null)
   if (!ip || !isRelay()) return
   closeRelay(folderPath)
+  void dropRelayAdvertise(folderPath)
   markRelayUsed(folderPath, false)
   track('net-manual')
   set(folderPath, { state: 'open', address: withPort(ip, port), lan, port })

@@ -2421,9 +2421,8 @@
  "친구들이 나가질 수 있어요. 다시 연결을 시도하고 있어요.": "Friends may be kicked. Trying to reconnect.",
  "중계 프로그램을 준비하지 못했어요: {0}": "Couldn't prepare the relay program: {0}",
  "포트 {0}를 복사했어요. 배드락 친구는 서버 주소에 {1}, 포트에 {2}를 넣으면 돼요.": "Copied port {0}. Bedrock friends enter {1} as the server address and {2} as the port.",
- "배드락 친구는 서버 추가에서 주소 {0}, 포트 {1}를 넣어요. 자바 친구는 포트 없이 주소만 넣으면 돼요.": "Bedrock friends add the server with address {0} and port {1}. Java friends only need the address, no port.",
  "배드락 포트 :": "Bedrock port:",
- "배드락 포트 복사": "Copy Bedrock port",
  "배드락": "Bedrock",
- "[앱] 배드락 친구는 서버를 한 번 껐다 켜면 중계로 들어올 수 있어요.": "[App] Bedrock friends can join through the relay after you restart the server once."
+ "배드락 친구는 서버 추가에서 주소 {0}, 포트 {1}를 넣어요. 자바 친구는 포트 없이 주소만 넣으면 돼요. (눌러서 포트 복사)": "Bedrock friends add the server with address {0} and port {1}. Java friends only need the address, no port. (Click to copy the port)",
+ "배드락으로 접속하는 방법": "How to join on Bedrock"
 }

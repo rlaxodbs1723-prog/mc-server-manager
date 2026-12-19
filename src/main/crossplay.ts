@@ -27,7 +27,12 @@ export function setGeyserAdvertise(folderPath: string, address: string | null, r
     const text = fs.readFileSync(f, 'utf8')
     const re = /^(\s*advertise-addresses:)[^\r\n]*$/m
     const cur = re.exec(text)
-    if (!cur) return
+    if (!cur) {
+      // 앱이 처음 만든 짧은 설정에는 이 줄이 없다. bedrock: 아래에 넣는다 (Geyser가 켜질 때 나머지 기본값을 채운다)
+      if (!address || /^\s+signaling:/m.test(text) || !/^bedrock:[ \t]*$/m.test(text)) return
+      fs.writeFileSync(f, text.replace(/^bedrock:[ \t]*\r?\n/m, (m) => `${m}  signaling:\n    advertise-addresses: ['${address}']\n`))
+      return
+    }
     const value = cur[0].slice(cur[1].length).trim()
     const ours = value.includes(relayHost)
     const next = address ? `['${address}']` : ours ? '[]' : value
@@ -51,7 +56,16 @@ export function crossplaySupported(folderPath: string): boolean {
   return (info.software === 'paper' || info.software === 'purpur') && crossplayVersionOk(info.mcVersion)
 }
 
-export const crossplayOn = (folderPath: string): boolean => fs.existsSync(path.join(pluginsDir(folderPath), FILES.geyser))
+// 직접 받아 넣은 Geyser는 이름이 다를 수 있다 (Geyser-Spigot-2.5.jar, Geyser (1).jar 등). Geyser로 시작하는 jar면 켜진 것으로 본다
+export function geyserJar(folderPath: string): string | null {
+  try {
+    if (fs.existsSync(path.join(pluginsDir(folderPath), FILES.geyser))) return FILES.geyser
+    return fs.readdirSync(pluginsDir(folderPath)).find((f) => /^geyser.*\.jar$/i.test(f)) ?? null
+  } catch {
+    return null
+  }
+}
+export const crossplayOn = (folderPath: string): boolean => geyserJar(folderPath) !== null
 
 // 배드락 접속자가 쓰는 UDP 포트 (Geyser 설정에서 읽는다)
 export function crossplayPort(folderPath: string): number {
@@ -93,7 +107,8 @@ async function viaVersionUrl(): Promise<string> {
 export async function setCrossplay(folderPath: string, on: boolean, report: (p: Progress) => void): Promise<void> {
   const dir = pluginsDir(folderPath)
   if (!on) {
-    for (const f of [...Object.values(FILES), BUILD_FILE]) fs.rmSync(path.join(dir, f), { force: true })
+    const own = geyserJar(folderPath) // 이름이 다른 Geyser도 끈다 (안 그러면 스위치가 다시 켜진 것으로 보인다)
+    for (const f of [...Object.values(FILES), BUILD_FILE, ...(own ? [own] : [])]) fs.rmSync(path.join(dir, f), { force: true })
     return
   }
   if (!crossplaySupported(folderPath)) throw new Error('이 서버 버전에서는 아직 쓸 수 없어요. (Paper·Purpur 1.14~26.3 버전만 돼요)')
@@ -138,7 +153,8 @@ export async function setCrossplay(folderPath: string, on: boolean, report: (p: 
 const BUILD_FILE = '.cubepanel-geyser-build'
 export async function updateCrossplay(folderPath: string): Promise<void> {
   try {
-    if (!crossplayOn(folderPath)) return
+    // 직접 넣은(이름이 다른) Geyser는 사용자가 관리한다. 새로 받으면 Geyser가 두 개가 되어 서버가 안 켜진다
+    if (geyserJar(folderPath) !== FILES.geyser) return
     const dir = pluginsDir(folderPath)
     const marker = path.join(dir, BUILD_FILE)
     const latest = await Promise.race([
