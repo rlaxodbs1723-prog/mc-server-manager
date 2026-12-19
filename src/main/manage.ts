@@ -52,7 +52,7 @@ function toCommand(a: ManageAction): string {
       return `difficulty ${a.value}`
     case 'gamemodeAll':
       if (!GAMEMODES.includes(a.value)) throw new Error('잘못된 게임 모드예요.')
-      return `gamemode ${a.value} @a`
+      return `defaultgamemode ${a.value}` // 기본 게임 모드: 처음 들어오는 사람에게 적용 (이미 있는 사람은 그대로)
     case 'gamemode':
       if (!GAMEMODES.includes(a.value)) throw new Error('잘못된 게임 모드예요.')
       return `gamemode ${a.value} ${checkName(a.name)}`
@@ -116,7 +116,6 @@ export function runAction(folderPath: string, action: ManageAction): void {
     return
   }
   sendCommand(folderPath, toCommand(action))
-  if (action.type === 'gamemodeAll') sendCommand(folderPath, `defaultgamemode ${action.value}`) // 앞으로 들어올 사람도
 
   // 난이도·기본 게임 모드는 설정 파일에도 적어야 다음에 켤 때 되돌아가지 않는다
   if (action.type === 'difficulty') writeProperties(folderPath, { difficulty: action.value })

@@ -57,11 +57,13 @@ export default function ManageTab({ folderPath, running }: { folderPath: string;
   const [info, setInfo] = useState<ManageInfo | null>(null)
   const [message, setMessage] = useState('')
   const [askBan, setAskBan] = useState<string | null>(null)
-  const [pickMode, setPickMode] = useState(false)
+  const [picked, setPicked] = useState<string[]>([]) // 체크한 플레이어 (한꺼번에 바꾸기)
+  const [askBanMany, setAskBanMany] = useState(false)
   const [history, setHistory] = useState<PlayerRecord[]>([])
   const [openPlayer, setOpenPlayer] = useState<string | null>(null)
   const [findPlayer, setFindPlayer] = useState('')
   const [showHistory, setShowHistory] = useState(false)
+  const [showOnline, setShowOnline] = useState(false) // 접속 중인 사람 모두 보기 (카드 창)
 
   const can = useCan()
   const load = useCallback(() => {
@@ -88,6 +90,94 @@ export default function ManageTab({ folderPath, running }: { folderPath: string;
   }
 
   if (!info) return <Loading />
+  // 나간 사람은 선택에서 뺀다
+  const online = info.players.map((p) => p.name)
+  const sel = picked.filter((n) => online.includes(n))
+  const allPicked = online.length > 0 && sel.length === online.length
+  const togglePick = (n: string) => setPicked(sel.includes(n) ? sel.filter((x) => x !== n) : [...sel, n])
+  // 전체 선택 + 고른 사람에게 한꺼번에 (목록 제목 줄과 모두 보기 창 제목 줄에서 같이 쓴다)
+  const bulkBar = (
+                <div className="player-bulk">
+                <label className="check-row player-all">
+                  <input type="checkbox" className="pick-box" checked={allPicked} onChange={() => setPicked(allPicked ? [] : online)} />
+                  {sel.length ? `${sel.length}명 선택` : '전체 선택'}
+                </label>
+                {/* 고른 사람에게 한꺼번에: 제목 줄 오른쪽 */}
+                {sel.length > 0 && (
+                  <>
+                      <div className="player-mode">
+                        <Select
+                          value=""
+                          placeholder="게임 모드"
+                          options={GAMEMODE}
+                          onChange={(v) => actMany((name) => ({ type: 'gamemode', name, value: v as GameMode }), `${sel.length}명을 ${GAMEMODE.find((g) => g.value === v)?.label} 모드로 바꿨어요`)}
+                        />
+                      </div>
+                      {/* 노란 왕관: 관리자 주기, 회색 왕관: 관리자 빼기 */}
+                      <button className="btn icon sm op-on" title="관리자로 만들기" onClick={() => actMany((name) => ({ type: 'op', name }), `${sel.length}명을 관리자로 만들었어요`)}>
+                        <Crown size={16} />
+                      </button>
+                      <button className="btn icon sm ghost" title="관리자 권한 빼기" onClick={() => actMany((name) => ({ type: 'deop', name }), `${sel.length}명의 관리자 권한을 뺐어요`)}>
+                        <Crown size={16} />
+                      </button>
+                      <button className="btn icon sm ghost" title="내보내기" onClick={() => actMany((name) => ({ type: 'kick', name }), `${sel.length}명을 내보냈어요`)}>
+                        <LogOut size={16} />
+                      </button>
+                      <button className="btn icon sm ghost danger-hover" title="차단" onClick={() => setAskBanMany(true)}>
+                        <Ban size={16} />
+                      </button>
+                                      </>
+                )}
+                </div>
+  )
+  // 접속 중인 사람 한 줄 (목록과 모두 보기 창에서 같이 쓴다)
+  const playerRow = (p: ManageInfo['players'][number]): ReactNode => (
+    <div
+      className={`player ${can('players') ? 'pickable' : ''} ${sel.includes(p.name) ? 'picked' : ''}`}
+      key={p.name}
+      // 줄의 빈 곳을 누르면 고르기/풀기 (버튼·이름·게임 모드 상자를 누른 건 빼고). 고른 줄은 파랗게
+      onClick={(e) => {
+        if (!can('players') || (e.target as HTMLElement).closest('button, input, .dropdown')) return
+        togglePick(p.name)
+      }}
+    >
+      {can('players') && <input type="checkbox" className="pick-box" checked={sel.includes(p.name)} onChange={() => togglePick(p.name)} aria-label={`${p.name} 선택`} />}
+      <McHead name={p.name} />
+      <button className="player-name linkish" title={`${p.name} 정보 보기`} onClick={() => setOpenPlayer(p.name)}>
+        <span className="n">{p.name}</span>
+        {p.op && <span className="chip blue">관리자</span>}
+      </button>
+      <Perm p="players">
+      <div className="player-mode">
+        <Select
+          value=""
+          placeholder="게임 모드"
+          options={GAMEMODE}
+          onChange={(v) => act({ type: 'gamemode', name: p.name, value: v as GameMode }, `${p.name}님을 ${GAMEMODE.find((g) => g.value === v)?.label} 모드로 바꿨어요`)}
+        />
+      </div>
+      <button
+        className={`btn icon sm ${p.op ? 'op-on' : 'ghost'}`}
+        title={p.op ? '관리자 권한 빼기' : '관리자로 만들기'}
+        onClick={() => act({ type: p.op ? 'deop' : 'op', name: p.name }, p.op ? `${p.name}님의 관리자 권한을 뺐어요` : `${p.name}님을 관리자로 만들었어요`)}
+      >
+        <Crown size={16} />
+      </button>
+      <button className="btn icon sm ghost" title="내보내기" onClick={() => act({ type: 'kick', name: p.name }, `${p.name}님을 내보냈어요`)}>
+        <LogOut size={16} />
+      </button>
+      <button className="btn icon sm ghost danger-hover" title="차단" onClick={() => setAskBan(p.name)}>
+        <Ban size={16} />
+      </button>
+      </Perm>
+    </div>
+  )
+  // 고른 사람 모두에게 같은 동작을 하고, 알림은 한 번만
+  async function actMany(make: (name: string) => ManageAction, done: string) {
+    const names = sel
+    for (const n of names) await act(make(n))
+    toast(done)
+  }
 
   return (
     <div className="manage">
@@ -120,44 +210,30 @@ export default function ManageTab({ folderPath, running }: { folderPath: string;
             </form>
           </Card>
 
-          <Card title={`접속 중 ${info.players.length}명`} icon={<span className={`dot ${info.players.length ? 'running' : ''}`} />}>
+          <Card
+            title={`접속 중 ${info.players.length}명`}
+            icon={<span className={`dot ${info.players.length ? 'running' : ''}`} />}
+            extra={
+              online.length > 0 ? (
+                <>
+                {can('players') && bulkBar}
+                {!sel.length && (
+                  <button className="btn sm ghost online-all" onClick={() => { setFindPlayer(''); setShowOnline(true) }}>
+                    모두 보기
+                  </button>
+                )}
+                </>
+              ) : undefined
+            }
+          >
             {info.players.length === 0 ? (
               <Empty title={running ? '아직 아무도 없어요' : '서버가 꺼져 있어요'} hint={running ? '플레이어가 들어오면 여기에 보여요.' : undefined} />
             ) : (
+              <>
               <div className="player-list scroll">
-                {info.players.map((p) => (
-                  <div className="player" key={p.name}>
-                    <McHead name={p.name} />
-                    <button className="player-name linkish" title={`${p.name} 정보 보기`} onClick={() => setOpenPlayer(p.name)}>
-                      <span className="n">{p.name}</span>
-                      {p.op && <span className="chip blue">관리자</span>}
-                    </button>
-                    <Perm p="players">
-                    <div className="player-mode">
-                      <Select
-                        value=""
-                        placeholder="게임 모드"
-                        options={GAMEMODE}
-                        onChange={(v) => act({ type: 'gamemode', name: p.name, value: v as GameMode }, `${p.name}님을 ${GAMEMODE.find((g) => g.value === v)?.label} 모드로 바꿨어요`)}
-                      />
-                    </div>
-                    <button
-                      className={`btn icon sm ${p.op ? 'op-on' : 'ghost'}`}
-                      title={p.op ? '관리자 권한 빼기' : '관리자로 만들기'}
-                      onClick={() => act({ type: p.op ? 'deop' : 'op', name: p.name }, p.op ? `${p.name}님의 관리자 권한을 뺐어요` : `${p.name}님을 관리자로 만들었어요`)}
-                    >
-                      <Crown size={16} />
-                    </button>
-                    <button className="btn icon sm ghost" title="내보내기" onClick={() => act({ type: 'kick', name: p.name }, `${p.name}님을 내보냈어요`)}>
-                      <LogOut size={16} />
-                    </button>
-                    <button className="btn icon sm ghost danger-hover" title="차단" onClick={() => setAskBan(p.name)}>
-                      <Ban size={16} />
-                    </button>
-                    </Perm>
-                  </div>
-                ))}
+                {info.players.map(playerRow)}
               </div>
+              </>
             )}
           </Card>
 
@@ -180,7 +256,7 @@ export default function ManageTab({ folderPath, running }: { folderPath: string;
           )}
 
           {history.length > 0 && (
-            <button className="btn block mode-button" onClick={() => setShowHistory(true)}>
+            <button className="btn block mode-button" onClick={() => { setFindPlayer(''); setShowHistory(true) }}>
               <span className="mode-button-label">
                 <Users size={18} />
                 {`들어왔던 플레이어 ${history.length}명`}
@@ -211,15 +287,19 @@ export default function ManageTab({ folderPath, running }: { folderPath: string;
             />
           </Card>
 
-          <button className="btn block mode-button" disabled={!running || !can('gamemodeAll')} onClick={() => setPickMode(true)}>
-            <span className="mode-button-label">
-              <Gamepad2 size={18} />
-              모두의 게임 모드 바꾸기
-            </span>
-            <span className="mode-button-now">
-              지금 {GAMEMODE.find((g) => g.value === info.gamemode)?.label}
-            </span>
-          </button>
+          {/* 플레이어 게임 모드처럼 고르는 목록 (창을 띄우지 않는다) */}
+          <Select
+            className="mode-select-row"
+            lead={<span className="mode-button-label"><Gamepad2 size={18} />기본 게임 모드</span>}
+              value={info.gamemode}
+              options={GAMEMODE}
+              disabled={!running || !can('gamemodeAll')}
+              onChange={(v) => {
+                const g = GAMEMODE.find((x) => x.value === v)
+                setInfo({ ...info, gamemode: v as GameMode })
+                act({ type: 'gamemodeAll', value: v as GameMode }, `기본 게임 모드를 ${g?.label}(으)로 바꿨어요`)
+              }}
+          />
 
           <Card title="시간 · 날씨" icon={<span className="card-emoji">🌤️</span>} perm="timeWeather">
             <div className="quick-grid">
@@ -252,6 +332,25 @@ export default function ManageTab({ folderPath, running }: { folderPath: string;
         </div>
       </div>
 
+      {showOnline && (
+        <Modal onClose={() => setShowOnline(false)}>
+          <div className="history">
+            <div className="online-head">
+              <h2>{`접속 중 ${info.players.length}명`}</h2>
+              {can('players') && bulkBar}
+            </div>
+            <input className="input player-find" value={findPlayer} onChange={(e) => setFindPlayer(e.target.value)} placeholder="이름 찾기" autoFocus />
+            <div className="player-list scroll online-grid">
+              {info.players.filter((p) => p.name.toLowerCase().includes(findPlayer.trim().toLowerCase())).map(playerRow)}
+            </div>
+            <div className="actions">
+              <button className="btn" onClick={() => setShowOnline(false)}>
+                닫기
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {showHistory && (
         <Modal onClose={() => setShowHistory(false)}>
           <div className="history">
@@ -278,28 +377,18 @@ export default function ManageTab({ folderPath, running }: { folderPath: string;
           </div>
         </Modal>
       )}
-      {pickMode && (
-        <Modal onClose={() => setPickMode(false)}>
-          <h2>게임 모드 바꾸기</h2>
-          <p className="body">지금 접속한 모든 사람과, 앞으로 들어올 사람의 게임 모드가 바뀌어요.</p>
-          <div className="mode-grid">
-            {GAMEMODE.map((g) => (
-              <button
-                key={g.value}
-                className={`mode-card ${info.gamemode === g.value ? 'active' : ''}`}
-                onClick={() => {
-                  setPickMode(false)
-                  setInfo({ ...info, gamemode: g.value })
-                  act({ type: 'gamemodeAll', value: g.value }, `모두 ${g.label} 모드로 바꿨어요`)
-                }}
-              >
-                <span className="mode-emoji">{g.emoji}</span>
-                <b>{g.label}</b>
-                <span className="hint">{g.desc}</span>
-              </button>
-            ))}
-          </div>
-        </Modal>
+      {askBanMany && (
+        <Confirm
+          title={`${sel.length}명을 차단할까요?`}
+          body="차단하면 서버에서 내보내지고 다시 들어올 수 없어요. 나중에 차단 목록에서 풀 수 있어요."
+          confirmText="차단하기"
+          danger
+          onCancel={() => setAskBanMany(false)}
+          onConfirm={() => {
+            setAskBanMany(false)
+            void actMany((name) => ({ type: 'ban', name }), `${sel.length}명을 차단했어요`)
+          }}
+        />
       )}
       {askBan && (
         <Confirm

@@ -69,11 +69,19 @@ interface RawHit {
   server_side: Side
 }
 
+// 플러그인은 같은 큰 버전 안에서는 대개 그대로 돈다. 그런데 만든 사람이 26.4.1 대신 26.4로만 적어 두는 일이 많아서
+// (예: WorldEdit), 26.4.1 서버에서 검색에 안 나왔다. 플러그인만 앞 두 자리 버전도 같이 본다 (모드는 정확히 맞춘다)
+const PLUGIN_LOADERS = ['paper', 'purpur', 'spigot', 'bukkit', 'folia']
+export function versionsFor(mcVersion: string, loaders: string[] | undefined): string[] {
+  const minor = /^(\d+\.\d+)\.\d+$/.exec(mcVersion)?.[1]
+  return minor && loaders?.some((l) => PLUGIN_LOADERS.includes(l)) ? [mcVersion, minor] : [mcVersion]
+}
+
 // 서버에서 돌아가는(server_side가 required/optional) 것만 검색한다. 클라이언트 전용 모드는 여기서 빠진다.
 export async function search(o: SearchOptions): Promise<{ total: number; hits: ModSearchHit[] }> {
   const facets = [
     [`project_type:${o.projectType}`],
-    ...(o.mcVersion ? [[`versions:${o.mcVersion}`]] : []),
+    ...(o.mcVersion ? [versionsFor(o.mcVersion, o.loaders).map((v) => `versions:${v}`)] : []),
     ...(o.loaders?.length ? [o.loaders.map((l) => `categories:${l}`)] : []),
     ['server_side:required', 'server_side:optional']
   ]
@@ -158,10 +166,11 @@ function toVersion(v: RawVersion): Version {
 
 // 이 서버 버전·로더에 맞는 버전 목록 (정식 → 베타 → 알파, 각각 최신순)
 export async function getCompatibleVersions(projectId: string, mcVersion: string, loaders: string[]): Promise<Version[]> {
-  const params = new URLSearchParams({ game_versions: JSON.stringify([mcVersion]), loaders: JSON.stringify(loaders) })
+  const params = new URLSearchParams({ game_versions: JSON.stringify(versionsFor(mcVersion, loaders)), loaders: JSON.stringify(loaders) })
   const list = (await apiGet<RawVersion[]>(`/project/${checkId(projectId)}/version?${params}`)).map(toVersion)
   const rank = { release: 0, beta: 1, alpha: 2 }
-  return list.filter((v) => v.file).sort((a, b) => rank[a.versionType] - rank[b.versionType]) // 정렬은 안정적이라 최신순이 유지된다
+  const exact = (v: Version): number => (v.gameVersions.includes(mcVersion) ? 0 : 1) // 정확히 맞는 버전을 먼저
+  return list.filter((v) => v.file).sort((a, b) => rank[a.versionType] - rank[b.versionType] || exact(a) - exact(b)) // 정렬은 안정적이라 최신순이 유지된다
 }
 
 export const searchAny = search

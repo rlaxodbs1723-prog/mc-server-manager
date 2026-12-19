@@ -20,7 +20,8 @@ import { getManageInfo, runAction } from '../src/main/manage'
 import { listGameRules, setGameRule, UNKNOWN_HELP } from '../src/main/gamerules'
 import { addWhitelist, getWhitelist, removeWhitelist, setWhitelistEnabled } from '../src/main/whitelist'
 import { getInvite } from '../src/main/invite'
-import { geyserJar, setGeyserAdvertise } from '../src/main/crossplay'
+import { geyserJar, repairGeyserConfig, setGeyserAdvertise } from '../src/main/crossplay'
+import { versionsFor } from '../src/main/modrinth'
 import { getPlayerHistory } from '../src/main/playerlog'
 import { getHardcore, setHardcore } from '../src/main/hardcore'
 import { importWorld, listSaves, openDroppedWorld, prepareMap } from '../src/main/worldimport'
@@ -130,10 +131,28 @@ async function quick(): Promise<void> {
     fs.writeFileSync(f, 'bedrock:\n  signaling:\n    advertise-addresses: [my.host:19132]\n')
     setGeyserAdvertise(d, null)
     expect(fs.readFileSync(f, 'utf8').includes('[my.host:19132]'), '사용자가 넣은 주소를 지웠어요')
+    // Geyser가 다시 저장한 여러 줄 목록: 목록 줄까지 바꿔야 설정이 안 깨진다 (깨지면 Geyser가 안 켜짐)
+    fs.writeFileSync(f, 'bedrock:\n  signaling:\n    advertise-addresses:\n      - relay.cubepanel.kr:37889\n\n    stun-discovery: true\n')
+    setGeyserAdvertise(d, 'relay.cubepanel.kr:40000')
+    expect(!fs.readFileSync(f, 'utf8').includes('- relay') && fs.readFileSync(f, 'utf8').includes("advertise-addresses: ['relay.cubepanel.kr:40000']\n\n    stun-discovery"), `여러 줄 목록을 못 바꿨어요: ${fs.readFileSync(f, 'utf8')}`)
+    fs.writeFileSync(f, 'bedrock:\n  signaling:\n    advertise-addresses:\n      - relay.cubepanel.kr:37889\n    stun-discovery: true\n')
+    setGeyserAdvertise(d, null)
+    expect(fs.readFileSync(f, 'utf8') === 'bedrock:\n  signaling:\n    advertise-addresses: []\n    stun-discovery: true\n', `여러 줄 목록의 중계 주소를 못 뺐어요: ${fs.readFileSync(f, 'utf8')}`)
+    // 1.4.2가 깨뜨린 설정 (한 줄 값 아래에 '- ' 줄이 남음) 고치기
+    fs.writeFileSync(f, "bedrock:\n  signaling:\n    advertise-addresses: ['relay.cubepanel.kr:37889']\n      - relay.cubepanel.kr:37889\n\n    stun-discovery: true\n")
+    expect(repairGeyserConfig(d) && fs.readFileSync(f, 'utf8') === "bedrock:\n  signaling:\n    advertise-addresses: ['relay.cubepanel.kr:37889']\n\n    stun-discovery: true\n", `깨진 설정을 못 고쳤어요: ${fs.readFileSync(f, 'utf8')}`)
+    expect(!repairGeyserConfig(d), '멀쩡한 설정을 고쳤다고 했어요')
+    fs.writeFileSync(f, 'bedrock:\n  signaling:\n    advertise-addresses:\n      - my.host:19132\n')
+    expect(!repairGeyserConfig(d) && fs.readFileSync(f, 'utf8').includes('- my.host'), '멀쩡한 여러 줄 목록을 건드렸어요')
     expect(geyserJar(d) === null, 'Geyser가 없는데 있다고 했어요')
     fs.writeFileSync(path.join(d, 'plugins', 'Geyser-Spigot-2.5.jar'), '')
     expect(geyserJar(d) === 'Geyser-Spigot-2.5.jar', '이름이 다른 Geyser를 못 알아봤어요')
     fs.rmSync(d, { recursive: true, force: true })
+  })
+  await check('플러그인 검색: 26.4.1 서버는 26.4로 적힌 플러그인도 찾는다 (모드는 정확히)', () => {
+    expect(versionsFor('26.4.1', ['paper', 'spigot']).join() === '26.4.1,26.4', '플러그인에 26.4를 안 넣었어요')
+    expect(versionsFor('26.4', ['paper']).join() === '26.4', '두 자리 버전을 바꿨어요')
+    expect(versionsFor('1.21.4', ['fabric']).join() === '1.21.4', '모드까지 넓혔어요')
   })
   await check('YAML: 주석·줄바꿈(CRLF)을 지키며 값만 바꾼다', () => {
     const text = '# 설명\r\nsettings:\r\n  # 안쪽 설명\r\n  max-players: 20\r\n  motd: hi\r\n'

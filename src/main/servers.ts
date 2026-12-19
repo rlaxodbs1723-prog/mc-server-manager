@@ -1,4 +1,4 @@
-import { crossplayOn, setCrossplay, updateCrossplay } from './crossplay'
+import { crossplayOn, repairGeyserConfig, setCrossplay, updateCrossplay } from './crossplay'
 import { crashSlug, memBucket, mcBucket, modBucket, track, trackHealth } from './usage'
 import { app, shell } from 'electron'
 import fs from 'fs'
@@ -568,6 +568,7 @@ async function startOnPort(folderPath: string, report: (p: Progress) => void): P
   const userArgs = parseJavaArgs(info.javaArgs ?? '')
   // 자바 최적화(Aikar's flags)는 G1 전용이라, 사용자가 다른 GC를 고르면 같이 넣지 않는다 (둘 다 넣으면 자바가 켜지지 않는다)
   const aikar = info.optimizeFlags && !picksGc(userArgs)
+  if (repairGeyserConfig(folderPath)) appLog(folderPath, '[앱] 배드락 접속(Geyser) 설정 파일이 깨져 있어서 고쳤어요. 이제 배드락으로 들어올 수 있어요.')
   await updateCrossplay(folderPath) // 같이 접속(Geyser)을 켜 둔 서버는 새 빌드가 있으면 바꾼다
   await prepareVoiceTunnel(folderPath) // 보이스챗 모드가 있고 터널을 쓰면, 음성용 터널을 먼저 만든다 (설정은 켤 때 읽힌다)
   const memArgs = info.optimizeFlags ? [`-Xms${mem}M`, `-Xmx${mem}M`, ...(aikar ? aikarFlags(mem) : [])] : [`-Xmx${mem}M`, `-Xms${Math.min(1024, mem)}M`]

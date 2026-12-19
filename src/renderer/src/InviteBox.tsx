@@ -75,7 +75,7 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
   const shownHost = bedrock ? shown.replace(/:\d+$/, '') : shown // 배드락은 주소와 포트를 나눠서 보여 준다
   const joinPort = Number(/:(\d+)$/.exec(shown)?.[1]) || port
   return (
-    <span className="invite-stack">
+    <span className={`invite-stack${!remote || (!bedrock && invite.bedrockJoin) ? ' has-sub' : ''}`}>
     <span className="invite-inline" title={`접속 주소${invite.domain ? ` (숫자 주소: ${invite.address})` : ''}\n${lanHint}`}>
       <b>{shownHost}</b>
       {invite.udpFailed?.length ? (
@@ -173,7 +173,7 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
             }}
             title={`이 컴퓨터에서 접속할 때는 이 주소를 쓰세요 (눌러서 복사) · ${lanHint}`}
           >
-            내 접속: {localAddr}
+            이 PC 접속 : {localAddr}
           </button>
         )}
       </span>

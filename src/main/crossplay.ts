@@ -25,7 +25,8 @@ export function setGeyserAdvertise(folderPath: string, address: string | null, r
   try {
     const f = configFile(folderPath)
     const text = fs.readFileSync(f, 'utf8')
-    const re = /^(\s*advertise-addresses:)[^\r\n]*$/m
+    // Geyser가 다시 저장하면 목록을 여러 줄(- 주소)로 쓴다. 그 줄들까지 한 덩어리로 바꿔야 설정이 안 깨진다
+    const re = /^(\s*advertise-addresses:)([^\r\n]*)((?:\r?\n[ \t]*-[^\r\n]*)*)/m
     const cur = re.exec(text)
     if (!cur) {
       // 앱이 처음 만든 짧은 설정에는 이 줄이 없다. bedrock: 아래에 넣는다 (Geyser가 켜질 때 나머지 기본값을 채운다)
@@ -33,13 +34,28 @@ export function setGeyserAdvertise(folderPath: string, address: string | null, r
       fs.writeFileSync(f, text.replace(/^bedrock:[ \t]*\r?\n/m, (m) => `${m}  signaling:\n    advertise-addresses: ['${address}']\n`))
       return
     }
-    const value = cur[0].slice(cur[1].length).trim()
+    const value = (cur[2] + cur[3]).trim()
     const ours = value.includes(relayHost)
     const next = address ? `['${address}']` : ours ? '[]' : value
     if (next === value) return
-    fs.writeFileSync(f, text.replace(re, `$1 ${next}`))
+    fs.writeFileSync(f, text.replace(re, (_m, key: string) => `${key} ${next}`))
   } catch {
     // Geyser 설정이 아직 없다 (처음 켤 때 만들어진다)
+  }
+}
+
+// 1.4.2가 깨뜨린 설정 고치기: "advertise-addresses: ['주소']" 바로 아래에 "- 주소" 줄이 남아 있으면 YAML이 깨져서
+// Geyser가 안 켜진다 (배드락으로 못 들어옴). 남은 "- " 줄만 지운다. 고쳤으면 true
+export function repairGeyserConfig(folderPath: string): boolean {
+  try {
+    const f = configFile(folderPath)
+    const text = fs.readFileSync(f, 'utf8')
+    const fixed = text.replace(/^([ \t]*advertise-addresses:[ \t]*\[[^\r\n]*\][ \t]*)(?:\r?\n[ \t]*-[^\r\n]*)+/gm, '$1')
+    if (fixed === text) return false
+    fs.writeFileSync(f, fixed)
+    return true
+  } catch {
+    return false
   }
 }
 

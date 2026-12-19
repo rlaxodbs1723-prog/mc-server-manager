@@ -21,6 +21,7 @@ interface Running {
   xuids: Map<string, string> // 배드락: 접속자 이름 → Xbox 번호 (관리자 권한은 이 번호로 적힌다)
   failTimer?: ReturnType<typeof setTimeout> // 켜지다 실패했는데 프로그램이 안 꺼질 때 끄는 타이머
   worldErrorShown?: boolean // 이번에 켠 동안 월드 파일 오류를 이미 알렸다
+  geyserErrorShown?: boolean // 이번에 켠 동안 Geyser 설정 오류를 이미 알렸다
 }
 
 // "[..INFO]: Steve joined the game" / "left the game". 26.x부터는 "]: System chat: Steve joined the game"처럼 찍힌다.
@@ -115,6 +116,11 @@ function pushLog(folderPath: string, line: string): void {
     if (!r.bedrock && r.state === 'running' && !r.worldErrorShown && WORLD_ERROR.test(clean)) {
       r.worldErrorShown = true
       setTimeout(() => running.get(folderPath) === r && worldErrorHandler?.(folderPath), 1500).unref()
+    }
+    // Geyser 설정 파일이 깨지면 빨간 오류만 길게 나오고 배드락으로 못 들어온다. 무슨 뜻인지 한 번 알려 준다
+    if (!r.bedrock && !r.geyserErrorShown && /org\.geysermc\.\S*ParsingException/.test(clean)) {
+      r.geyserErrorShown = true
+      setTimeout(() => running.get(folderPath) === r && appLog(folderPath, '[앱] 배드락 접속(Geyser) 설정 파일(plugins/Geyser-Spigot/config.yml)이 깨져서 배드락으로 들어올 수 없어요. 서버를 다시 켜면 앱이 고쳐 볼게요. 그래도 안 되면 서버를 끄고 그 파일을 지운 뒤 켜 주세요 (새로 만들어져요).'), 1500).unref()
     }
     if (!r.bedrock && JOIN_ERROR.test(clean) && Date.now() - (lastJoinError.get(folderPath) ?? 0) > 30_000) {
       lastJoinError.set(folderPath, Date.now())

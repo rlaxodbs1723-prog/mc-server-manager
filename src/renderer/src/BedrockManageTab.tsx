@@ -4,7 +4,7 @@ import { CloudLightning, CloudRain, Crown, Gamepad2, LogOut, Megaphone, Moon, Pl
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { BedrockAction, BedrockManageInfo } from '../../shared-types'
 import Select from './Select'
-import { Empty, Loading, Modal, useToast } from './ui'
+import { Empty, Loading, useToast } from './ui'
 import { cleanError } from './util'
 import WelcomeBox from './WelcomeBox'
 
@@ -52,7 +52,6 @@ export default function BedrockManageTab({ folderPath, running }: { folderPath: 
   const [info, setInfo] = useState<BedrockManageInfo | null>(null)
   const [message, setMessage] = useState('')
   const [newName, setNewName] = useState('')
-  const [pickMode, setPickMode] = useState(false)
 
   const load = useCallback(
     () =>
@@ -234,13 +233,19 @@ export default function BedrockManageTab({ folderPath, running }: { folderPath: 
             </div>
           </Card>
 
-          <button className="btn block mode-button" disabled={!running || !can('gamemodeAll')} onClick={() => setPickMode(true)}>
-            <span className="mode-button-label">
-              <Gamepad2 size={18} />
-              모두의 게임 모드 바꾸기
-            </span>
-            <span className="mode-button-now">지금 {GAMEMODE.find((g) => g.value === info.gamemode)?.label}</span>
-          </button>
+          {/* 플레이어 게임 모드처럼 고르는 목록 (창을 띄우지 않는다) */}
+          <Select
+            className="mode-select-row"
+            lead={<span className="mode-button-label"><Gamepad2 size={18} />기본 게임 모드</span>}
+              value={info.gamemode}
+              options={GAMEMODE}
+              disabled={!running || !can('gamemodeAll')}
+              onChange={(v) => {
+                const g = GAMEMODE.find((x) => x.value === v)
+                setInfo({ ...info, gamemode: v as BedrockManageInfo['gamemode'] })
+                act({ type: 'gamemodeAll', value: v as BedrockManageInfo['gamemode'] }, `기본 게임 모드를 ${g?.label}(으)로 바꿨어요`)
+              }}
+          />
 
           <Card title="시간 · 날씨" icon={<span className="card-emoji">🌤️</span>} perm="timeWeather">
             <div className="quick-grid">
@@ -270,29 +275,6 @@ export default function BedrockManageTab({ folderPath, running }: { folderPath: 
         </div>
       </div>
 
-      {pickMode && (
-        <Modal onClose={() => setPickMode(false)}>
-          <h2>게임 모드 바꾸기</h2>
-          <p className="body">지금 접속한 모든 사람과, 앞으로 들어올 사람의 게임 모드가 바뀌어요.</p>
-          <div className="mode-grid">
-            {GAMEMODE.map((g) => (
-              <button
-                key={g.value}
-                className={`mode-card ${info.gamemode === g.value ? 'active' : ''}`}
-                onClick={() => {
-                  setPickMode(false)
-                  setInfo({ ...info, gamemode: g.value })
-                  act({ type: 'gamemodeAll', value: g.value }, `모두 ${g.label} 모드로 바꿨어요`)
-                }}
-              >
-                <span className="mode-emoji">{g.emoji}</span>
-                <b>{g.label}</b>
-                <span className="hint">{g.desc}</span>
-              </button>
-            ))}
-          </div>
-        </Modal>
-      )}
     </div>
   )
 }

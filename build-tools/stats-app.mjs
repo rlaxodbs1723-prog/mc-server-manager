@@ -37,6 +37,13 @@ function findWrangler() {
 }
 
 // 앱은 켜져 있는 동안 15분마다 신호를 남기므로, 30분 안에 신호가 있으면 켜진 것으로 본다
+// 누적 다운로드 그래프: 매일 기록(stats-snapshot)의 날짜별 합계 + 오늘 값. 예전 stats/downloads.csv는 10월에 멈춰서 쓰지 않는다
+const dailyDownloads = (series, today, total) => {
+  const m = { ...(series?.downloads_total ?? {}) }
+  if (typeof total === 'number') m[today] = total
+  return Object.entries(m).sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-30).map(([date, n]) => ({ date, total: n }))
+}
+
 async function onlineServers() {
   const wrangler = findWrangler()
   if (!wrangler) throw new Error('wrangler가 없어요. 터미널에서 npx wrangler login을 한 번 해 주세요')
@@ -89,6 +96,7 @@ async function collect() {
     servers: o.status === 'fulfilled' ? o.value : { error: String(o.reason?.message ?? o.reason) },
     relay: r.status === 'fulfilled' ? r.value : { error: String(r.reason?.message ?? r.reason) }
   }
+  if (out.downloads && !out.downloads.error) out.downloads.history = dailyDownloads(stored.series, at.slice(0, 10), out.downloads.total)
   if (!out.usage.error) out.insights = buildInsights(out.usage, stored.series ?? {}, at.slice(0, 10))
   return out
 }

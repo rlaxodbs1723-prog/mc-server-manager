@@ -107,7 +107,6 @@ export function runBedrockAction(folderPath: string, action: BedrockAction): voi
       return
     case 'gamemodeAll':
       if (!GAMEMODES.includes(action.value)) throw new Error('잘못된 게임 모드예요.')
-      sendCommand(folderPath, `gamemode ${action.value} @a`)
       sendCommand(folderPath, `defaultgamemode ${action.value}`) // 앞으로 들어올 사람도
       writeProperties(folderPath, { gamemode: action.value })
       return

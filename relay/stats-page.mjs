@@ -181,7 +181,7 @@ function render(d) {
 
   // 다운로드 누적 기록
   if (!D.error && D.history.length) {
-    h += '<h2>날마다 기록한 누적 다운로드</h2><div class="card">' + bars(D.history.map((x) => [x.date, x.total]), 'var(--blue)') + '</div>'
+    h += '<h2>날짜별 누적 다운로드 (매일 기록, 최근 30일)</h2><div class="card">' + bars(D.history.map((x) => [x.date, x.total]), 'var(--blue)') + '</div>'
   }
   dl = h
   // ---- 새 분석 화면 ----

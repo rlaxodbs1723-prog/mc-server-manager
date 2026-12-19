@@ -16,12 +16,14 @@ interface Props {
   disabled?: boolean
   placeholder?: string
   searchPlaceholder?: string
+  lead?: React.ReactNode // 선택 상자 왼쪽에 붙는 이름 (줄 전체를 눌러 열 때)
+  className?: string
 }
 
 const SEARCH_THRESHOLD = 10 // 항목이 이보다 많으면 검색 칸을 보여 준다
 
 // 윈도우 기본 드롭다운 대신 쓰는 선택 상자
-export default function Select({ value, options, onChange, disabled, placeholder, searchPlaceholder }: Props) {
+export default function Select({ value, options, onChange, disabled, placeholder, searchPlaceholder, lead, className }: Props) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0) // 키보드로 가리키는 항목
@@ -112,8 +114,9 @@ export default function Select({ value, options, onChange, disabled, placeholder
   }
 
   return (
-    <div className={`dropdown ${open ? 'open' : ''}`} ref={rootRef} onKeyDown={onKey}>
+    <div className={`dropdown ${open ? 'open' : ''} ${className ?? ''}`} ref={rootRef} onKeyDown={onKey}>
       <button type="button" className="dropdown-trigger" onClick={() => setOpen((o) => !o)} disabled={disabled}>
+        {lead}
         <span className={current ? '' : 'muted'}>{current?.label ?? placeholder ?? '선택해 주세요'}</span>
         {current?.tag && <span className="chip blue">{current.tag}</span>}
         <ChevronDown size={18} className="chev" />

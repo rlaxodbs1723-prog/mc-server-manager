@@ -5,6 +5,13 @@ import { adoption, cfgFromRows, conversion, detectAnomalies, funnel, groupRefSlu
 const REPO = 'rlaxodbs1723-prog/mc-server-manager'
 
 // githubToken: 있으면 GitHub 요청 한도가 훨씬 넉넉하다 (없으면 클라우드 서버 주소를 여럿이 나눠 써서 403이 자주 난다)
+// 누적 다운로드 그래프: 매일 기록(stats-snapshot)의 날짜별 합계 + 오늘 값. 예전 stats/downloads.csv는 10월에 멈춰서 쓰지 않는다
+const dailyDownloads = (series, today, total) => {
+  const m = { ...(series?.downloads_total ?? {}) }
+  if (typeof total === 'number') m[today] = total
+  return Object.entries(m).sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-30).map(([date, n]) => ({ date, total: n }))
+}
+
 export async function downloads(csvText, githubToken = '') {
   const headers = { 'User-Agent': 'mc-cubepanel-stats', ...(githubToken && { Authorization: `Bearer ${githubToken}` }) }
   const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers })
@@ -227,6 +234,7 @@ export async function handleStatsData(req, env) {
       out.relay = { error: String(e?.message ?? e) }
     }
   }
+  if (out.downloads && !out.downloads.error) out.downloads.history = dailyDownloads(stored.series, out.at.slice(0, 10), out.downloads.total)
   if (!usageData.error) out.insights = buildInsights(usageData, stored.series ?? {}, out.at.slice(0, 10))
   return Response.json(out, { headers: { 'Cache-Control': 'no-store' } })
 }

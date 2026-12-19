@@ -443,8 +443,8 @@ input[type='number']::-webkit-inner-spin-button, input[type='number']::-webkit-o
 .player-name .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
 .player-name .chip { flex-shrink: 0; }
 .player-mode { width: 150px; min-width: 104px; flex-shrink: 1; }
-.player .btn { flex-shrink: 0; }
-.player .dropdown-trigger { height: 36px; font-size: 13px; background: var(--surface-3); }
+.player .btn, .player-bulk .btn { flex-shrink: 0; }
+.player .dropdown-trigger, .player-bulk .dropdown-trigger { height: 36px; font-size: 13px; background: var(--surface-3); }
 .btn.op-on { background: rgba(255, 196, 0, 0.16); color: #ffc400; }
 .btn.danger-hover:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
 .say-form { display: flex; gap: 8px; }
@@ -569,16 +569,19 @@ button.player.history .hint { flex-shrink: 0; white-space: nowrap; }
 .save-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .save-text b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .warn-text { color: var(--warning); font-size: 14px; }
-.server-head .subline { min-width: 0; flex-wrap: nowrap; }
+.server-head .subline { min-width: 0; flex-wrap: nowrap; align-items: flex-start; } /* 주소 박스가 두 줄이면 박스 윗변을 켜짐 줄에 맞추고 아래로 늘어난다 */
 .server-head .subline > span { white-space: nowrap; }
 .server-head .subline > .sw-ver { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex-shrink: 100; }
 .server-head .subline > .pill { flex-shrink: 0; }
 .server-head .subline > .invite-stack { flex-shrink: 1; } /* 버전 글자가 다 줄어도 모자라면 주소 칸도 줄어서 오른쪽 버튼과 안 겹친다 */
-.server-head .title { overflow: hidden; }
+.server-head .title { overflow: visible; } /* 아래로 늘어난 주소 박스가 잘리지 않게 (이름은 h1에서 따로 ...으로 줄인다) */
+.server-head:has(.invite-stack, .invite-inline) { margin-bottom: 24px; } /* 아래로 늘어나는 주소 박스 자리를 접속 주소를 준비할 때부터 미리 비워 둔다 (열린 뒤 아래 칸이 갑자기 내려가지 않게) */
 .head-actions { flex-shrink: 0; }
-.invite-stack { position: relative; display: inline-flex; min-width: 0; margin-left: 12px; } /* 파란 주소 칸은 원래 줄에 두고, 작은 줄은 그 바로 위에 띄운다 (줄 높이가 안 바뀐다) */
+.invite-stack { display: inline-flex; flex-direction: column-reverse; min-width: 0; margin-left: 12px; } /* 아래가 주소 줄, 위가 작은 줄 */
+.invite-stack.has-sub { margin-bottom: -24px; border-radius: 8px; background: var(--primary-soft); } /* 두 줄 박스 (위: 배드락 포트·이 PC 접속, 아래: 주소). 윗변은 켜짐 줄에 맞추고 아래로 늘어나되, 늘어난 만큼 자리를 안 차지해서 아이콘·이름·켜짐 위치가 서버가 꺼졌을 때와 같다 */
+.invite-stack.has-sub > .invite-inline { background: none; }
 .invite-stack > .invite-inline { max-width: 100%; }
-.invite-sub { position: absolute; left: 0; bottom: calc(100% + 1px); display: inline-flex; align-items: center; gap: 2px; padding-left: 10px; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.invite-sub { display: flex; align-items: center; gap: 2px; height: 22px; padding: 2px 4px 0 6px; font-size: 12px; color: var(--text-3); white-space: nowrap; }
 .invite-sub button { display: grid; place-items: center; height: 20px; min-width: 20px; padding: 0 4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .invite-sub button:hover { background: rgba(255, 255, 255, 0.08); color: var(--text-2); }
 .invite-sub > span + button + button, .invite-sub > button + button { margin-left: 8px; }
@@ -1240,3 +1243,38 @@ img.profile-avatar { object-fit: cover; }
 .btn.icon-on { color: var(--primary); }
 .btn.icon-danger { color: var(--danger); }
 .btn.icon-danger:disabled { color: var(--text-3, inherit); }
+.progress-card.boot-slim { display: flex; flex-direction: row; align-items: center; gap: 12px; padding: 10px 16px; } /* 서버 켜는 중: 게이지와 걸린 시간만 */
+.progress-card.boot-slim .bar { flex: 1; margin: 0; }
+.progress-card.boot-slim .hint { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.progress-card.boot-slim .boot-msg { display: none; flex-shrink: 0; font-size: 12px; color: var(--text-3); white-space: nowrap; } /* 지금 단계 글: 마우스를 올렸을 때만 */
+.progress-card.boot-slim:hover .boot-msg { display: inline; }
+.mode-list { display: flex; flex-direction: column; gap: 2px; margin-top: -4px; padding: 6px; border-radius: var(--r-lg); background: var(--surface); } /* 모두의 게임 모드: 버튼 아래 펼침 목록 */
+.mode-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-md, 10px); text-align: left; transition: background 0.15s; }
+.mode-row:hover { background: var(--surface-2); }
+.mode-row.active { background: var(--primary-soft); }
+.mode-row .mode-emoji { font-size: 18px; }
+.mode-row b { font-size: 14px; min-width: 72px; }
+.mode-row .hint { font-size: 13px; }
+.mode-select-row > .dropdown-trigger { height: 52px; padding: 0 20px; border-radius: var(--r-lg); background: var(--surface); font-weight: 600; } /* 모두의 게임 모드: 줄 전체를 누르면 아래로 목록이 열린다 */
+.mode-select-row > .dropdown-trigger > .mode-button-label { margin-right: auto; }
+.mode-select-row > .dropdown-trigger > span:not(.mode-button-label) { color: var(--text-3); font-weight: 500; }
+.player-bulk { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 36px; margin-left: 14px; padding-right: 10px; } /* 오른쪽 여백을 플레이어 줄과 같게 해서 버튼이 아래 버튼과 세로로 맞는다 */ /* 플레이어 여러 명 고르기: 전체 선택 + 고른 사람에게 한꺼번에 */
+.player-bulk-label { margin-right: auto; }
+.manage-card header .player-all { margin-right: auto; font-size: 13px; } /* 접속 중 N명 바로 옆 */
+.player-all input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
+.player-bulk input[type='checkbox'] { width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--primary); cursor: pointer; }
+.player.picked { background: var(--primary-soft); }
+.player.pickable { cursor: pointer; user-select: none; }
+input.pick-box { appearance: none; width: 16px; height: 16px; flex-shrink: 0; margin: 0; border-radius: 4px; border: 1.5px solid var(--text-3); background: transparent; cursor: pointer; transition: background 0.12s, border-color 0.12s; } /* 플레이어 고르기: 체크 표시 없이 칸이 파랗게 채워진다 */
+input.pick-box:checked { background: var(--primary); border-color: var(--primary); }
+.manage-card header .online-all { margin-left: auto; flex-shrink: 0; color: var(--text-3); } /* 접속 중: 오른쪽 위 모두 보기 */
+.player-list.online-grid { display: grid; grid-template-columns: 1fr 1fr; max-height: min(60vh, 560px); } /* 모두 보기 창: 한 줄에 두 명 */
+.online-grid { gap: 10px; }
+.online-grid .player { padding: 14px 14px; gap: 12px; } /* 모두 보기 창: 칸을 크게 */
+.online-grid .player-mode { width: 130px; min-width: 100px; }
+.online-grid .player-name { min-width: 0; }
+.modal:has(.online-grid) { width: min(1160px, calc(100vw - 48px)); } /* 한 줄에 두 명이라 조금 더 넓게 */
+.online-head { display: flex; align-items: center; margin-bottom: 14px; } /* 모두 보기 창 제목 + 전체 선택 */
+.online-head h2 { margin: 0; }
+.player .btn.danger-hover, .player-bulk .btn.danger-hover { color: var(--danger); } /* 차단 버튼은 늘 빨갛게 */
+.wl-open { margin-top: 12px; height: 44px; gap: 8px; } /* 화이트리스트 목록 보기 */

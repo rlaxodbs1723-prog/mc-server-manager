@@ -14,7 +14,7 @@ export const PERM_INFO: Record<SharePerm, { icon: LucideIcon; title: string; des
   whitelist: { icon: ShieldCheck, title: '화이트리스트 관리', desc: '화이트리스트를 켜고 끄고, 사람을 넣고 뺄 수 있어요.' },
   welcome: { icon: Hand, title: '환영 메시지 바꾸기', desc: '들어온 사람에게 보내는 환영 메시지를 바꿀 수 있어요.' },
   difficulty: { icon: Swords, title: '난이도', desc: '난이도를 바꿀 수 있어요.' },
-  gamemodeAll: { icon: Gamepad2, title: '모두의 게임 모드 바꾸기', desc: '모든 사람의 게임 모드를 한 번에 바꿀 수 있어요.' },
+  gamemodeAll: { icon: Gamepad2, title: '기본 게임 모드 바꾸기', desc: '처음 들어오는 사람의 게임 모드를 정할 수 있어요.' },
   timeWeather: { icon: CloudSun, title: '시간·날씨 바꾸기', desc: '아침·낮·밤, 맑음·비·천둥으로 바꿀 수 있어요.' },
   world: { icon: Globe, title: '월드 관리', desc: '월드 설정, 게임 규칙, 하드코어, 실험 기능을 바꿀 수 있어요. (월드 초기화와 월드 바꾸기는 방장만)' },
   chat: { icon: MessageSquare, title: '채팅 관리', desc: '채팅 기록을 얼마나 보관할지 바꿀 수 있어요.' },

@@ -28,8 +28,8 @@ import BedrockSettingsDialog from './BedrockSettingsDialog'
 import SettingsDialog from './SettingsDialog'
 import StatsBar from './StatsBar'
 import CrashRestartNotice from './CrashRestartNotice'
-import { Confirm, Modal, ProgressView, SoftwareBadge, useToast } from './ui'
-import { bootStage, cleanError, readStored, STATE_LABEL, useStored, writeStored } from './util'
+import { Confirm, Modal, SoftwareBadge, useToast } from './ui'
+import { bootStage, cleanError, progressPercent, progressText, readStored, STATE_LABEL, useStored, writeStored } from './util'
 import { useTasks } from './tasks'
 import OffSuggestDialog, { checkOffSuggestions } from './OffSuggestDialog'
 import PreflightDialog from './PreflightDialog'
@@ -603,7 +603,15 @@ export default function ServerPanel({ server, onChanged, onDeleted, request, onR
       {remote?.versionError && <p className="error-text" style={{ margin: '0 0 10px' }}>{remote.versionError}</p>}
       {remote && !remote.hostOnline && <p className="hint" style={{ margin: '0 0 10px' }}>방장 컴퓨터가 꺼져 있거나 CubePanel이 닫혀 있어요. 방장이 켜면 자동으로 다시 연결돼요.</p>}
 
-      {starting && progress && <ProgressView progress={progress} />}
+      {/* 켜기 전 준비(파일 받기·점검)도 켜는 중과 같은 납작한 게이지로 (글은 마우스를 올리면 보인다) */}
+      {starting && progress && (
+        <div className="progress-card boot-slim">
+          <div className={`bar ${progressPercent(progress) == null ? 'indeterminate' : ''}`}>
+            <i style={progressPercent(progress) == null ? undefined : { width: `${progressPercent(progress)}%` }} />
+          </div>
+          <span className="boot-msg">{progressText(progress)}</span>
+        </div>
+      )}
       {/* 자바가 실행된 뒤 다 켜질 때까지: 로그로 단계를 짐작해 보여 준다 */}
       {!starting && state === 'starting' && <BootProgress log={log} />}
       {error && <p className="error-text">{error}</p>}
@@ -986,17 +994,13 @@ function BootProgress({ log }: { log: string[] }) {
   }, [])
   const sec = Math.floor((Date.now() - since) / 1000)
   return (
-    <div className="progress-card">
-      <div className="row">
-        <span className="spinner" />
-        {message}
-        <span className="hint" style={{ marginLeft: 'auto' }}>
-          {sec < 60 ? `${sec}초` : `${Math.floor(sec / 60)}분 ${sec % 60}초`}째
-        </span>
-      </div>
+    // 납작하게: 게이지와 걸린 시간만 (지금 단계 글은 마우스를 올리면 보인다)
+    <div className="progress-card boot-slim">
       <div className="bar">
         <i style={{ width: `${percent}%` }} />
       </div>
+      <span className="boot-msg">{message}</span>
+      <span className="hint">{sec < 60 ? `${sec}초` : `${Math.floor(sec / 60)}분 ${sec % 60}초`}</span>
     </div>
   )
 }
