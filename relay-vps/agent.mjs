@@ -16,7 +16,7 @@ const PLUGIN_PORT = Number(process.env.RELAY_PLUGIN_PORT) || 7100
 const STATE = process.env.RELAY_STATE || './agent-state.json'
 const POLL_MS = Number(process.env.RELAY_POLL_MS) || 60_000
 const SEND_MS = Number(process.env.RELAY_SEND_MS) || 5 * 60_000
-const NAME_RE = /^([0-9a-f]{24})-(java|bedrock|voice|geyser)$/
+const NAME_RE = /^([0-9a-f]{24})-(java|bedrock|voice|geyser|geysertcp)$/ // geysertcp: Geyser 신호용 TCP (geyser와 같은 포트)
 
 if (!SECRET) {
   console.error('RELAY_SECRET이 없어요')

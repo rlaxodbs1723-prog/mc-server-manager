@@ -5,7 +5,7 @@ import { notify } from './notify'
 import { HEADERS } from './download'
 import { closePort, isPrivate, localIPv4, openPort, publicIpFromWeb } from './upnp'
 import { isBedrockFolder } from './bedrock'
-import { crossplayOn, crossplayPort } from './crossplay'
+import { crossplayOn, crossplayPort, setGeyserAdvertise } from './crossplay'
 import { readProperties } from './properties'
 import fs from 'fs'
 import path from 'path'
@@ -101,15 +101,19 @@ function voiceHostIsTunnel(folderPath: string): boolean {
 export async function prepareVoiceTunnel(folderPath: string): Promise<void> {
   try {
     // 지난번에 자체 중계로 열었던 서버: 보이스챗 포트도 중계로 미리 열고 음성 주소를 맞춘다 (자바·Geyser 포트도 같이 열려서 서버가 켜질 때 그대로 이어 쓴다)
+    // Geyser도 같은 까닭으로 배드락 친구에게 알릴 주소(중계 주소)를 켜기 전에 정한다
     if (!isBedrockFolder(folderPath) && relayEnabled() && wasRelayUsed(folderPath)) {
       const locals = relayLocals(folderPath, serverPort(folderPath))
-      if (locals.voice) {
+      if (locals.voice || locals.geyser) {
         const r = await Promise.race([openRelay(folderPath, locals).catch(() => null), new Promise<null>((res) => setTimeout(() => res(null), 20_000))])
-        setVoiceHost(folderPath, r?.ports.voice ? `${r.host}:${r.ports.voice}` : null)
-        console.log(`[voice] relay ${locals.voice}: ${r?.ports.voice ?? 'failed'}`)
-        return
+        if (locals.geyser) setGeyserAdvertise(folderPath, r?.ports.geyser ? `${r.host}:${r.ports.geyser}` : null)
+        if (locals.voice) {
+          setVoiceHost(folderPath, r?.ports.voice ? `${r.host}:${r.ports.voice}` : null)
+          console.log(`[voice] relay ${locals.voice}: ${r?.ports.voice ?? 'failed'}`)
+          return
+        }
       }
-    }
+    } else setGeyserAdvertise(folderPath, null) // 중계를 안 쓰면 예전에 넣은 중계 주소를 지운다
     const port = !isBedrockFolder(folderPath) && tunnelLinked() && wasTunnelUsed(folderPath) ? voicechatPort(folderPath, serverPort(folderPath))[0] : undefined
     if (!port) return setVoiceHost(folderPath, null)
     const address = await Promise.race([openTunnel(folderPath, port, 'voice'), new Promise<null>((r) => setTimeout(() => r(null), 20_000))])
@@ -411,6 +415,15 @@ async function openViaTunnel(folderPath: string, port: number, lan: string[], up
 }
 
 // 자체 중계로 연다. 열렸으면 true (서버가 그사이 꺼졌어도 true: 더 할 일이 없다), 못 열었으면 false
+// Geyser 설정에 이 중계 주소가 이미 들어가 있는지 (켜기 전에 넣었으면 이번에 바로 배드락 친구가 들어올 수 있다)
+function geyserAdvertised(folderPath: string, address: string): boolean {
+  try {
+    return fs.readFileSync(path.join(folderPath, 'plugins', 'Geyser-Spigot', 'config.yml'), 'utf8').includes(address)
+  } catch {
+    return false
+  }
+}
+
 async function openViaRelay(folderPath: string, port: number, lan: string[], seq: number, upgrade = true): Promise<boolean> {
   try {
     const { host, ports } = await openRelay(folderPath, relayLocals(folderPath, port))
@@ -425,6 +438,7 @@ async function openViaRelay(folderPath: string, port: number, lan: string[], seq
     markRelayUsed(folderPath, true)
     markTunnelUsed(folderPath, false)
     if (voicechatPort(folderPath, port).length && !voiceHostIsTunnel(folderPath)) appLog(folderPath, '[앱] 보이스챗은 서버를 한 번 껐다 켜면 중계로 이어져요.')
+    if (ports.geyser && !geyserAdvertised(folderPath, `${host}:${ports.geyser}`)) appLog(folderPath, '[앱] 배드락 친구는 서버를 한 번 껐다 켜면 중계로 들어올 수 있어요.')
     void refreshDomain(folderPath, address, { geyser: !!ports.geyser }).then((h) => setInviteDomain(folderPath, h ?? undefined))
     void verifyRelay(folderPath, address, port, lan, seq)
     if (upgrade) void upgradeFromRelay(folderPath, port, lan, seq)

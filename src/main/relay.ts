@@ -190,9 +190,12 @@ async function start(folderPath: string, locals: Partial<Record<RelayKind, numbe
   killProc(folderPath)
   fs.mkdirSync(dir(), { recursive: true })
   const cfg = path.join(dir(), `${idOf(folderPath)}.toml`)
-  const proxies = (Object.keys(locals) as RelayKind[]).map(
-    (k) => `[[proxies]]\nname = "${l.owner}-${k}"\ntype = "${k === 'java' ? 'tcp' : 'udp'}"\nlocalIP = "127.0.0.1"\nlocalPort = ${locals[k]}\nremotePort = ${l.ports[k]}\n`
-  )
+  const proxy = (name: string, type: string, local: number, remote: number): string => `[[proxies]]\nname = "${l.owner}-${name}"\ntype = "${type}"\nlocalIP = "127.0.0.1"\nlocalPort = ${local}\nremotePort = ${remote}\n`
+  // Geyser(새 배드락 방식 NetherNet)는 같은 포트의 TCP로 먼저 인사(신호)하고 UDP로 게임 데이터를 주고받는다. 그래서 두 가지를 같은 번호로 연다
+  const proxies = (Object.keys(locals) as RelayKind[]).flatMap((k) => [
+    proxy(k, k === 'java' ? 'tcp' : 'udp', locals[k] as number, l.ports[k] as number),
+    ...(k === 'geyser' ? [proxy('geysertcp', 'tcp', locals[k] as number, l.ports[k] as number)] : [])
+  ])
   fs.writeFileSync(cfg, `serverAddr = "${l.host}"\nserverPort = ${SERVER_PORT()}\nloginFailExit = true\nmetadatas.ticket = "${l.ticket}"\nlog.level = "info"\n\n${proxies.join('\n')}`, { mode: 0o600 })
   const proc = spawn(frpcExe(), ['-c', cfg], { windowsHide: true })
   const r: Running = { proc, host: l.host, ports: l.ports, cfg, locals, exp: l.exp, badSince: null, down: false, timers: [] }

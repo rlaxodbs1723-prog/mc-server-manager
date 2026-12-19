@@ -19,6 +19,25 @@ const FLOODGATE_URL = 'https://download.geysermc.org/v2/projects/floodgate/versi
 const pluginsDir = (folderPath: string): string => path.join(folderPath, 'plugins')
 const configFile = (folderPath: string): string => path.join(pluginsDir(folderPath), 'Geyser-Spigot', 'config.yml')
 
+// 중계로 열 때 배드락 친구에게 알릴 주소(NetherNet은 접속자에게 "이 주소로 데이터를 보내라"고 알려 준다). null이면 우리가 넣었던 중계 주소만 지운다 (사용자가 직접 넣은 값은 둔다)
+// Geyser는 켤 때 이 설정을 읽어서, 서버를 켜기 전에 불러야 한다
+export function setGeyserAdvertise(folderPath: string, address: string | null, relayHost = 'relay.cubepanel.kr'): void {
+  try {
+    const f = configFile(folderPath)
+    const text = fs.readFileSync(f, 'utf8')
+    const re = /^(\s*advertise-addresses:)[^\r\n]*$/m
+    const cur = re.exec(text)
+    if (!cur) return
+    const value = cur[0].slice(cur[1].length).trim()
+    const ours = value.includes(relayHost)
+    const next = address ? `['${address}']` : ours ? '[]' : value
+    if (next === value) return
+    fs.writeFileSync(f, text.replace(re, `$1 ${next}`))
+  } catch {
+    // Geyser 설정이 아직 없다 (처음 켤 때 만들어진다)
+  }
+}
+
 // Geyser·Floodgate가 아직 맞지 않는 새 버전에서는 쓸 수 없다 (시험 결과: 1.14~26.3은 되고 1.12.2·26.4는 안 켜짐)
 export function crossplayVersionOk(v: string): boolean {
   const m = /^26\.(\d+)/.exec(v)
