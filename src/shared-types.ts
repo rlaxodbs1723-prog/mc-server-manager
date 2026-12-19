@@ -392,7 +392,6 @@ export interface AppSettings {
   notifications: boolean // 윈도우 알림
   usageStats: boolean // 익명 사용 통계 보내기 (앱을 켠 횟수 등, 개인 정보 없음)
   language: 'ko' | 'en' | 'zh' // 앱 언어 (처음에는 윈도우 언어를 따른다)
-  relayEnabled: boolean // 자체 중계 서버 사용 (시범 기간이라 기본은 꺼짐): 공유기로 못 열 때 playit보다 먼저 우리 중계로 연다
   backupFolder: string // 백업을 저장할 폴더 ('' 이면 기본 위치). 바꿀 때는 changeBackupFolder로 (기존 백업도 같이 옮긴다)
 }
 export interface AppInfo {

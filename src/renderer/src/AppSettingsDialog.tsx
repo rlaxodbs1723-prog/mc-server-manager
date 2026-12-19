@@ -130,20 +130,6 @@ export default function AppSettingsDialog({ onClose }: { onClose: () => void }) 
             </label>
           </section>
 
-          <section>
-            <div className="label">자체 중계 서버 (시범)</div>
-            <label className="reset-row">
-              <span>
-                <b>공유기로 못 열 때 CubePanel 중계 서버 쓰기</b>
-                <span className="hint">playit 가입 없이 바로 열려요. 켜 두면 접속자의 게임 데이터가 우리 중계 서버(서울)를 거쳐요. 내용은 저장하지 않고 서버별 사용량만 세요. 자바 서버만 돼요.</span>
-              </span>
-              <span className="switch">
-                <input type="checkbox" checked={s.relayEnabled} onChange={(e) => set({ relayEnabled: e.target.checked })} />
-                <span />
-              </span>
-            </label>
-          </section>
-
           {/* 예전에 직접 넣은 CurseForge 키가 있을 때만: 끊으면 기본 연결로 돌아간다 */}
           {info.curseForgeKey === 'user' && (
             <section>

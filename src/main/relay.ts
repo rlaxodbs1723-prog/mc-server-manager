@@ -7,7 +7,6 @@ import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import { app } from 'electron'
-import { getAppSettings } from './appsettings'
 import { readEntries } from './clientjar'
 import { downloadFile, HEADERS } from './download'
 import { patchServerInfo, readServerInfo } from './servers'
@@ -42,8 +41,8 @@ const MESSAGES: Record<string, string> = {
   'not-configured': '자체 중계가 아직 준비되지 않았어요.'
 }
 
-// 켜 두었는지 (설정에서 켠다. 시범 기간이라 기본은 꺼짐)
-export const relayEnabled = (): boolean => getAppSettings().relayEnabled === true
+// 늘 쓴다 (앱 설정은 없앴다). 전체를 끄려면 사이트의 RELAY_ENABLED=0: 그러면 lease가 disabled로 거절되고 playit으로 넘어간다
+export const relayEnabled = (): boolean => true
 
 const dir = (): string => path.join(app.getPath('userData'), 'relay')
 const frpcExe = (): string => process.env.MCSM_FRPC ?? path.join(dir(), `frpc-${FRP_VERSION}.exe`)

@@ -57,7 +57,7 @@
   <table>
     <tr><th>기능</th><th>쓰는 정보</th><th>이유</th><th>보관 기간</th></tr>
     <tr><td>사용 통계</td><td>앱을 켜거나 서버를 만들고 켠 횟수, 앱 버전, 설치 후 며칠째인지(구간), 서버를 켜다가 실패·튕겼는지와 그 원인 종류, 접속 주소를 열 수 있었는지, 서버 설정을 구간으로만(메모리·마인크래프트 버전·모드 수 등) (설치마다 붙는 번호, 이름·IP 같은 개인 정보는 저장하지 않음)</td><td>앱이 얼마나 쓰이는지 알기 위해</td><td>통계 서비스 보관 기간</td></tr>
-    <tr><td>자체 중계(선택, 설정에서 켬)</td><td>서버마다 무작위로 만든 열쇠의 해시, 배정된 중계 포트, 접속한 인터넷 주소(IP), 마지막으로 쓴 때, 서버별 사용한 데이터 양(바이트 수). 중계를 거치는 게임 데이터의 내용과 접속자 IP는 저장하지 않음</td><td>공유기로 포트를 못 열 때 로그인 없이 바깥에서 접속하게 하고, 남용을 막고, 운영 비용을 계산하기 위해</td><td>마지막 사용 후 14일 (사용량은 합계만, 서버를 알아볼 수 없는 표식으로)</td></tr>
+    <tr><td>자체 중계(공유기로 포트를 못 열 때 자동으로 씀)</td><td>서버마다 무작위로 만든 열쇠의 해시, 배정된 중계 포트, 접속한 인터넷 주소(IP), 마지막으로 쓴 때, 서버별 사용한 데이터 양(바이트 수). 중계를 거치는 게임 데이터의 내용과 접속자 IP는 저장하지 않음</td><td>공유기로 포트를 못 열 때 로그인 없이 바깥에서 접속하게 하고, 남용을 막고, 운영 비용을 계산하기 위해</td><td>마지막 사용 후 14일 (사용량은 합계만, 서버를 알아볼 수 없는 표식으로)</td></tr>
     <tr><td>이름 주소</td><td>정한 이름, 서버 컴퓨터의 공인 IP 주소, 포트, 마지막 접속 시각, 기기 구분용 무작위 표식</td><td>이름 주소를 내 서버로 연결하기 위해</td><td>이름을 쓰는 동안. 오래 쓰지 않거나 놓으면 삭제</td></tr>
     <tr><td>버그 제보</td><td>직접 쓴 내용, 직접 붙인 사진·영상, 앱 버전, Windows 버전</td><td>문제를 고치고 답장하기 위해</td><td>처리가 끝날 때까지 (운영자 디스코드 채널)</td></tr>
     <tr><td>서버 공유</td><td>공유 방 번호, 초대 코드·기기 열쇠의 해시(원래 값은 저장하지 않음), 기기별 권한, 접속 시각</td><td>친구 앱과 내 앱을 연결하고 권한을 지키기 위해</td><td>공유를 끝내거나 기기를 내보낼 때 삭제</td></tr>
@@ -101,7 +101,7 @@
     <p>MC CubePanel keeps your servers, worlds and chat logs on your own computer. It only sends what a feature needs:</p>
     <ul>
       <li><b>Usage stats</b> (anonymous counts: launches, server creation/start success or failure and crash cause type, whether a join address could be opened, app version, how many days since install as a range, and server settings as ranges only; no per-install ID). You can turn this off in App settings → Privacy.</li>
-      <li><b>Built-in relay</b> (optional, off by default): hash of a random per-server key, assigned relay port, your IP address, last-used time, and per-server data volume (bytes). Game traffic content and players' IPs are not stored. Released 14 days after last use.</li>
+      <li><b>Built-in relay</b> (used automatically when your router can't open the port): hash of a random per-server key, assigned relay port, your IP address, last-used time, and per-server data volume (bytes). Game traffic content and players' IPs are not stored. Released 14 days after last use.</li>
       <li><b>Name addresses</b>: the name, your server's public IP and port, last seen time, a random device tag. Deleted when you release the name or stop using it.</li>
       <li><b>Bug reports</b>: what you write and attach, app and Windows versions.</li>
       <li><b>Server sharing</b>: room ID, hashed invite and device keys, roles. Console logs and commands are relayed, never stored.</li>
