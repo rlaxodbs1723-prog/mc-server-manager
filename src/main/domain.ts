@@ -201,7 +201,7 @@ export const domainProblem = (folderPath: string): string | undefined => problem
 
 // 서버를 켤 때: 이름 주소가 있으면 현재 IP·포트로 갱신하고 주소(host)를 돌려준다. 없거나 실패하면 null (서버 열기에는 영향이 없다)
 // tunnelAddress가 있으면 IP 대신 그 터널로 이어 준다
-export async function refreshDomain(folderPath: string, tunnelAddress?: string): Promise<string | null> {
+export async function refreshDomain(folderPath: string, tunnelAddress?: string, opts: { geyser?: boolean } = {}): Promise<string | null> {
   const d = readServerInfo(folderPath).domain
   if (!d) {
     problems.delete(folderPath)
@@ -213,7 +213,7 @@ export async function refreshDomain(folderPath: string, tunnelAddress?: string):
     if (bedrock && tunnelAddress) return null
     const t = tunnelAddress ? await tunnelTarget(tunnelAddress) : null
     const body = t
-      ? { action: 'claim', name: d.name, key: d.key, port: t.port, target: t.target }
+      ? { action: 'claim', name: d.name, key: d.key, port: t.port, target: t.target, ...(opts.geyser && { geyser: true }) }
       : { action: 'claim', name: d.name, key: d.key, port: serverPort(folderPath), ...(bedrock && { bedrock: true }) }
     const out = await callRetry(body)
     problems.delete(folderPath)

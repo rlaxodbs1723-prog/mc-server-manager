@@ -172,6 +172,8 @@ export async function handleDomain(req, env, doFetch = fetch, now = Date.now(), 
   const toRelay = target === relayHost
   if (target && !toRelay && !TUNNEL_HOST_RE.test(target)) return json({ error: 'bad-request' }, 400)
   const relayBedrock = toRelay && bedrock
+  // 자바 서버 + Geyser(배드락 친구)를 중계로 열었을 때: 자바는 SRV로, 배드락 친구는 이름 주소의 A 기록(중계 서버 IP) + 따로 적는 포트로 들어온다. Geyser를 켠 서버만 A 기록을 하나 더 쓴다
+  const relayGeyser = toRelay && !bedrock && body?.geyser === true && /^(\d{1,3}\.){3}\d{1,3}$/.test(String(env.RELAY_IP ?? ''))
   if (relayBedrock && !/^(\d{1,3}\.){3}\d{1,3}$/.test(String(env.RELAY_IP ?? ''))) return json({ error: 'not-configured' }, 503)
   if (action !== 'claim' && action !== 'release' && action !== 'check' && action !== 'offline') return json({ error: 'bad-request' }, 400)
   if (!NAME_RE.test(name)) return json({ error: 'name' }, 400)
@@ -335,6 +337,13 @@ export async function handleDomain(req, env, doFetch = fetch, now = Date.now(), 
       if (srv) {
         if (!(srv.data?.port === port && srv.data?.target === target)) await cf('PATCH', `/${srv.id}`, { data })
       } else await cf('POST', '', { type: 'SRV', name: srvName, data, ttl: 60, comment: tag })
+      if (relayGeyser) {
+        const relayIp = String(env.RELAY_IP)
+        if (a && a.type !== 'A') await cf('DELETE', `/${a.id}`)
+        if (!a || a.type !== 'A') {
+          if (await hasRoom(1)) await cf('POST', '', { type: 'A', name: host, content: relayIp, ttl: 60, proxied: false, comment: tag })
+        } else if (a.content !== relayIp) await cf('PATCH', `/${a.id}`, { content: relayIp })
+      } else if (toRelay && a) await cf('DELETE', `/${a.id}`) // Geyser를 끈 중계 서버: 쓸모없는 A 기록을 지운다
     } else {
       if (a && a.type !== addrType) {
         // 인터넷 연결이 IPv4에서 IPv6로(또는 반대로) 바뀌었다: 주소 기록의 종류가 달라서 지우고 다시 만든다

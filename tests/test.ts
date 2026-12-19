@@ -592,6 +592,12 @@ async function domainChecks(): Promise<void> {
     expect(b.status === 200 && a?.type === 'A' && a.content === '203.0.113.7' && !cf.records.some((r) => r.type === 'SRV' && r.name.includes('relaybed')), `배드락 중계 A 기록: ${JSON.stringify([b, cf.records])}`)
     const noIp = await handleDomain(new Request('https://x/api/domain', { method: 'POST', headers: { 'cf-connecting-ip': '9.9.9.9' }, body: JSON.stringify({ action: 'claim', name: 'relaybed2', key: K2, port: 31236, bedrock: true, target: 'relay.cubepanel.kr' }) }), env, cf.fetch)
     expect(noIp.status === 503, '중계 IP 설정이 없는데 배드락 중계 이름이 만들어졌어요')
+    // Geyser를 켠 자바 서버: SRV에 더해 배드락 친구용 A 기록(중계 서버 IP). Geyser를 끄면 A 기록을 지운다
+    const g = await callR(cf, { action: 'claim', name: 'relayjava', key: K1, port: 31234, target: 'relay.cubepanel.kr', geyser: true }, '2001:db8::1')
+    const ga = cf.records.find((r) => r.name === 'relayjava.cubepanel.kr')
+    expect(g.status === 200 && ga?.type === 'A' && ga.content === '203.0.113.7' && cf.records.some((r) => r.type === 'SRV' && r.name.includes('relayjava')), `Geyser 중계 A 기록: ${JSON.stringify([g, cf.records])}`)
+    await callR(cf, { action: 'claim', name: 'relayjava', key: K1, port: 31234, target: 'relay.cubepanel.kr' }, '2001:db8::1')
+    expect(!cf.records.some((r) => r.name === 'relayjava.cubepanel.kr'), 'Geyser를 껐는데 A 기록이 남았어요')
     const evil = await callR(cf, { action: 'claim', name: 'evilname', key: K2, port: 31237, target: 'relay.evil.com' })
     expect(evil.status === 400, '허용 안 된 호스트로 보내는 이름이 만들어졌어요')
     for (let i = 0; i < 12; i++) await callR(cf, { action: 'claim', name: `rr${i}name`, key: `${i}`.padStart(32, 'c'), port: 31300 + i, target: 'relay.cubepanel.kr' }, '7.7.7.7')

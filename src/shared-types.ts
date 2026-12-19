@@ -225,7 +225,7 @@ export type ServerState = 'stopped' | 'starting' | 'running' | 'stopping'
 export type InviteStatus =
   | { state: 'off' }
   | { state: 'opening'; lan: string[] }
-  | { state: 'open'; address: string; lan: string[]; port: number; tunnel?: boolean; domain?: string; domainError?: string; udpFailed?: number[]; checking?: boolean; movedFrom?: number; relay?: boolean } // relay: 자체 중계(relay.ts)로 열었다 (tunnel도 함께 true) // movedFrom: 같은 포트의 다른 서버가 켜져 있어서 이번에만 다른 포트(port)로 켰을 때 원래 포트 // checking: 공유기 포트는 열었고, 서버가 다 켜지면 바깥에서 정말 접속되는지 확인하는 중 // udpFailed: 공유기가 열어 주지 않은 음성(보이스챗) UDP 포트 // tunnel: playit 터널 주소 / port: 이 컴퓨터에서 서버가 쓰는 포트 / domain: 이름 주소(이름.cubepanel.kr) / domainError: 이름 주소를 만들어 뒀는데 갱신하지 못한 이유
+  | { state: 'open'; address: string; lan: string[]; port: number; tunnel?: boolean; domain?: string; domainError?: string; udpFailed?: number[]; checking?: boolean; movedFrom?: number; relay?: boolean; bedrockJoin?: { host: string; port: number } } // bedrockJoin: 자바 서버에 Geyser가 켜져 있고 중계로 열었을 때 배드락 친구가 넣을 주소·포트 (중계는 포트가 19132가 아니라서 따로 알려야 한다) // relay: 자체 중계(relay.ts)로 열었다 (tunnel도 함께 true) // movedFrom: 같은 포트의 다른 서버가 켜져 있어서 이번에만 다른 포트(port)로 켰을 때 원래 포트 // checking: 공유기 포트는 열었고, 서버가 다 켜지면 바깥에서 정말 접속되는지 확인하는 중 // udpFailed: 공유기가 열어 주지 않은 음성(보이스챗) UDP 포트 // tunnel: playit 터널 주소 / port: 이 컴퓨터에서 서버가 쓰는 포트 / domain: 이름 주소(이름.cubepanel.kr) / domainError: 이름 주소를 만들어 뒀는데 갱신하지 못한 이유
   | { state: 'failed'; message: string; lan: string[]; port: number }
 
 export type ServerEvent =

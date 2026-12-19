@@ -1718,7 +1718,6 @@
  "배드락 에디션의 서버 추가 화면에 주소와 포트를 따로 입력해요. 이 컴퓨터에서는 주소 localhost, 같은 와이파이의 다른 기기는 {0}, 다른 곳의 플레이어는 위의 접속 주소를 쓰면 돼요. 포트는 {1}예요.": "Enter the address and port separately on the Bedrock Edition Add Server screen. On this computer use localhost, other devices on the same Wi-Fi use {0}, and players elsewhere use the connection address above. The port is {1}.",
  "애드온": "Add-ons",
  "{0} (최신)": "{0} (latest)",
- "배드락": "Bedrock",
  "폰·콘솔·윈도우 배드락 에디션용 공식 서버. 애드온 사용": "Official server for Bedrock Edition on phones, consoles and Windows. Uses add-ons",
  "배드락 서버는 버전을 바꿀 수 없어요. 새 서버를 만들어 주세요.": "Bedrock servers can't change versions. Please create a new server.",
  "kick \"{0}\" 관리자가 내보냈어요": "kick \"{0}\" Kicked by an admin",
@@ -2420,5 +2419,10 @@
  "[앱] 자체 중계 연결이 끊겼어요. 접속해 있던 친구들이 나가질 수 있어요. 다시 연결하는 중이에요…": "[App] The built-in relay connection dropped. Friends who were connected may be kicked. Reconnecting…",
  "중계 연결이 끊겼어요": "Relay connection dropped",
  "친구들이 나가질 수 있어요. 다시 연결을 시도하고 있어요.": "Friends may be kicked. Trying to reconnect.",
- "중계 프로그램을 준비하지 못했어요: {0}": "Couldn't prepare the relay program: {0}"
+ "중계 프로그램을 준비하지 못했어요: {0}": "Couldn't prepare the relay program: {0}",
+ "포트 {0}를 복사했어요. 배드락 친구는 서버 주소에 {1}, 포트에 {2}를 넣으면 돼요.": "Copied port {0}. Bedrock friends enter {1} as the server address and {2} as the port.",
+ "배드락 친구는 서버 추가에서 주소 {0}, 포트 {1}를 넣어요. 자바 친구는 포트 없이 주소만 넣으면 돼요.": "Bedrock friends add the server with address {0} and port {1}. Java friends only need the address, no port.",
+ "배드락 포트 :": "Bedrock port:",
+ "배드락 포트 복사": "Copy Bedrock port",
+ "배드락": "Bedrock"
 }

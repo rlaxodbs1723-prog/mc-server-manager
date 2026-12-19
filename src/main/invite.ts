@@ -419,12 +419,13 @@ async function openViaRelay(folderPath: string, port: number, lan: string[], seq
       return true
     }
     const address = `${host}:${ports.java}`
-    set(folderPath, { state: 'open', address, lan, port, tunnel: true, relay: true, checking: true })
+    const bedrockJoin = ports.geyser ? { host, port: ports.geyser } : undefined
+    set(folderPath, { state: 'open', address, lan, port, tunnel: true, relay: true, checking: true, ...(bedrockJoin && { bedrockJoin }) })
     track('net-relay')
     markRelayUsed(folderPath, true)
     markTunnelUsed(folderPath, false)
     if (voicechatPort(folderPath, port).length && !voiceHostIsTunnel(folderPath)) appLog(folderPath, '[앱] 보이스챗은 서버를 한 번 껐다 켜면 중계로 이어져요.')
-    void refreshDomain(folderPath, address).then((h) => setInviteDomain(folderPath, h ?? undefined))
+    void refreshDomain(folderPath, address, { geyser: !!ports.geyser }).then((h) => setInviteDomain(folderPath, h ?? undefined))
     void verifyRelay(folderPath, address, port, lan, seq)
     if (upgrade) void upgradeFromRelay(folderPath, port, lan, seq)
     return true

@@ -132,6 +132,26 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
           <Pencil size={13} />
         </button>
       )}
+      {/* 자바 서버 + Geyser를 중계로 열었으면 배드락 친구는 중계 주소와 다른 포트로 들어온다 (이름 주소의 자동 포트 찾기를 배드락은 못 쓴다) */}
+      {/* 이름 주소가 있으면 배드락 친구도 그 이름 + 이 포트로 들어온다 (이름이 중계 서버 IP를 가리킨다) */}
+      {!bedrock && invite.bedrockJoin && (() => {
+        const bHost = invite.domain ?? invite.bedrockJoin.host
+        const bPort = invite.bedrockJoin.port
+        return (
+          <>
+            <span title={`배드락 친구는 서버 추가에서 주소 ${bHost}, 포트 ${bPort}를 넣어요. 자바 친구는 포트 없이 주소만 넣으면 돼요.`}>배드락 포트 : {bPort}</span>
+            <button
+              onClick={async () => {
+                await window.api.copyText(String(bPort))
+                toast(`포트 ${bPort}를 복사했어요. 배드락 친구는 서버 주소에 ${bHost}, 포트에 ${bPort}를 넣으면 돼요.`)
+              }}
+              title="배드락 포트 복사"
+            >
+              <Copy size={14} />
+            </button>
+          </>
+        )
+      })()}
       {/* 배드락은 게임에서 주소와 포트를 따로 넣어야 해서, 포트를 주소 옆에 따로 보여 준다 */}
       {bedrock && (
         <>
