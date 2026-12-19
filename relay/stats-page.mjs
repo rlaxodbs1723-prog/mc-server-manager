@@ -300,7 +300,7 @@ function render(d) {
     // 앱 사용: 설정 분포 덧붙이기
     let g = ''
     const cfg = I.cfg || {}
-    const kinds = ['mem', 'mc', 'mods', 'pack', 'port', 'xplay'].filter((k) => cfg[k])
+    const kinds = ['mem', 'mc', 'mods', 'pack', 'xplay'].filter((k) => cfg[k])
     if (kinds.length) {
       g += '<h2>서버 설정 분포 (켠 서버, 30일)</h2><div class="row2">'
       for (const k of kinds) g += '<div><div class="card"><b style="font-size:13.5px;color:var(--t2)">' + CFGL[k] + '</b><div style="height:8px"></div>' + list(cfg[k].map((x) => [(CFGV[k] || {})[x[0]] || (k === 'mc' ? 'v' + x[0] : x[0]), x[1]]), 'var(--violet)') + '</div></div>'

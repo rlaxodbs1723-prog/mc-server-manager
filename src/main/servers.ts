@@ -646,8 +646,6 @@ export function trackServerConfig(folderPath: string): void {
     const mods = bedrock ? null : countMods(folderPath, info.software ?? 'vanilla')
     if (mods != null) track(`cfg-mods-${modBucket(mods)}`)
     track(`cfg-pack-${info.modpack ? 'pack' : 'plain'}`)
-    const port = serverPort(folderPath)
-    track(`cfg-port-${port === 25565 || port === 19132 ? 'default' : 'custom'}`)
     if (!bedrock && crossplayOn(folderPath)) track('cfg-xplay-on')
   } catch {
     // 통계 때문에 서버 켜기가 막히면 안 된다
