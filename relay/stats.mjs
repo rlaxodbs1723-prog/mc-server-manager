@@ -118,7 +118,7 @@ export async function usage(token) {
     fail: series('app-fail-'),
     crash: series('app-crash-'),
     ...Object.fromEntries(['d0', 'd1-7', 'd8-30', 'd31p', 'old'].map((b) => [`age_${b}`, series(`app-age-${b}`, true)])),
-    ...Object.fromEntries(['upnp', 'manual', 'reach', 'blocked', 'tunnel', 'tunnel-fail'].map((k) => [`net_${k}`, series(`app-net-${k}`, true)])),
+    ...Object.fromEntries(['upnp', 'manual', 'reach', 'blocked', 'tunnel', 'tunnel-fail', 'relay', 'relay-reach', 'relay-blocked', 'relay-failover'].map((k) => [`net_${k}`, series(`app-net-${k}`, true)])),
     net_fail: series('app-net-fail-'),
     ...Object.fromEntries(['open', 'create', 'start', 'reach'].map((k) => [`fun_${k}`, series(`app-fun-${k}`, true)]))
   }
@@ -195,10 +195,10 @@ async function serversFromDb(db) {
   const w7 = now - 7 * 86400_000
   const w30 = now - 30 * 86400_000
   const mix = await db
-    .prepare(`SELECT COUNT(*) AS total, SUM(target <> '') AS tunnel, SUM(bedrock = 1) AS bedrock, SUM(port <> 25565 AND port <> 19132) AS custom, COUNT(DISTINCT owner) AS owners, SUM(created < ${w7}) AS old7, SUM(created < ${w7} AND last_seen >= created + 7 * 86400000) AS kept7, SUM(created < ${w30}) AS old30, SUM(created < ${w30} AND last_seen >= created + 30 * 86400000) AS kept30 FROM names`)
+    .prepare(`SELECT COUNT(*) AS total, SUM(target <> '' AND target <> 'relay.cubepanel.kr') AS tunnel, SUM(target = 'relay.cubepanel.kr') AS relay, SUM(bedrock = 1) AS bedrock, SUM(port <> 25565 AND port <> 19132) AS custom, COUNT(DISTINCT owner) AS owners, SUM(created < ${w7}) AS old7, SUM(created < ${w7} AND last_seen >= created + 7 * 86400000) AS kept7, SUM(created < ${w30}) AS old30, SUM(created < ${w30} AND last_seen >= created + 30 * 86400000) AS kept30 FROM names`)
     .first()
     .catch(() => null)
-  return { online: row?.online ?? 0, records: row?.records ?? 0, day: row?.day ?? 0, week: row?.week ?? 0, mix: mix && { total: mix.total ?? 0, tunnel: mix.tunnel ?? 0, bedrock: mix.bedrock ?? 0, custom: mix.custom ?? 0, owners: mix.owners ?? 0, old7: mix.old7 ?? 0, kept7: mix.kept7 ?? 0, old30: mix.old30 ?? 0, kept30: mix.kept30 ?? 0 } }
+  return { online: row?.online ?? 0, records: row?.records ?? 0, day: row?.day ?? 0, week: row?.week ?? 0, mix: mix && { total: mix.total ?? 0, tunnel: mix.tunnel ?? 0, relay: mix.relay ?? 0, bedrock: mix.bedrock ?? 0, custom: mix.custom ?? 0, owners: mix.owners ?? 0, old7: mix.old7 ?? 0, kept7: mix.kept7 ?? 0, old30: mix.old30 ?? 0, kept30: mix.kept30 ?? 0 } }
 }
 
 export async function handleStatsData(req, env) {

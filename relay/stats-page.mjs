@@ -94,7 +94,7 @@ function groupRefs(rows) {
   return Object.entries(m).sort((a, b) => b[1] - a[1])
 }
 // ---- 새 분석 화면용 이름·도우미 ----
-const NETL = { upnp: '공유기가 포트를 열어 줌', reach: '밖에서 접속 확인됨', blocked: '포트는 열렸는데 밖에서 막힘', manual: '직접 열어 둔 포트로 접속됨', tunnel: '터널로 열림', tunnelFail: '터널도 실패' }
+const NETL = { upnp: '공유기가 포트를 열어 줌', reach: '밖에서 접속 확인됨', blocked: '포트는 열렸는데 밖에서 막힘', manual: '직접 열어 둔 포트로 접속됨', tunnel: '터널(playit)로 열림', tunnelFail: '터널도 실패', relay: '자체 중계로 열림', 'relay-reach': '중계로 밖에서 접속 확인됨', 'relay-blocked': '중계로 열었는데 밖에서 막힘', 'relay-failover': '중계가 끊겨 터널로 넘어감' }
 const FAILL = { 'double-nat': '공유기가 두 개 (이중 NAT)', 'no-upnp': '공유기가 자동 열기를 안 함', error: '공유기 오류', noip: '외부 주소를 못 알아냄', unknown: '알 수 없음' }
 const ERRL = { memory: '메모리 부족', port: '포트가 이미 쓰이는 중', java: '자바 버전이 안 맞음', 'missing-dep': '필요한 모드·플러그인이 없음', duplicate: '같은 모드가 두 번', 'client-mod': '클라이언트용 모드가 서버에 있음', 'version-mismatch': '버전이 안 맞는 모드', datapack: '데이터팩 문제', world: '월드·플레이어 파일 문제', hang: '서버가 멈춤', loop: '무한 반복', plugin: '플러그인 오류', other: '그 밖의 원인' }
 const AGEL = { d0: '설치 첫날', 'd1-7': '설치 1~7일째', 'd8-30': '설치 8~30일째', d31p: '설치 31일째 이후', old: '이 통계 전부터 쓰던 사용자' }
@@ -205,11 +205,12 @@ function render(d) {
     let b = '<div class="tiles">'
     b += tile('주소 열기 성공률', pc(N.goodRate), N.attempts ? fmt(N.good) + ' / ' + fmt(N.attempts) + '번' : '기록 없음', true)
     b += tile('밖에서 접속 확인율', pc(N.reachRate), '공유기가 열어 준 것 중 · ' + fmt(N.checked) + '번 확인')
-    b += tile('터널로 연 횟수', fmt(N.tunnel), '')
+    b += tile('자체 중계로 연 횟수', fmt(N.relay), N.relayReachRate != null ? '밖에서 접속 확인 ' + pc(N.relayReachRate) : '1.4.2부터 모여요')
+    b += tile('터널(playit)로 연 횟수', fmt(N.tunnel), '')
     b += tile('열기 실패', fmt(N.failTotal), N.failBy[0] ? (FAILL[N.failBy[0][0]] || N.failBy[0][0]) + ' ' + fmt(N.failBy[0][1]) + '번이 가장 많음' : '')
     b += '</div>'
-    const rows1 = ['upnp', 'reach', 'blocked', 'manual', 'tunnel', 'tunnelFail'].map((k) => [NETL[k], raw[k] || 0]).filter((x) => x[1])
-    b += '<div class="row2"><div><h2>접속 주소 열기 결과 (30일)</h2><div class="card">' + list(rows1, 'var(--green)', '1.4.1부터 모여요.') + small('공유기 → 막힘 → 터널로 넘어간 사람은 둘 다에 들어가서 시도 수가 조금 부풀 수 있어요.') + '</div></div>'
+    const rows1 = ['upnp', 'reach', 'blocked', 'manual', 'relay', 'relay-reach', 'relay-blocked', 'relay-failover', 'tunnel', 'tunnelFail'].map((k) => [NETL[k], raw[k] || 0]).filter((x) => x[1])
+    b += '<div class="row2"><div><h2>접속 주소 열기 결과 (30일)</h2><div class="card">' + list(rows1, 'var(--green)', '1.4.1부터 모여요.') + small('공유기 → 막힘 → 중계·터널로 넘어간 사람은 둘 다에 들어가서 시도 수가 조금 부풀 수 있어요. 1.4.2부터 공유기로 못 열면 중계를 먼저 써서 터널은 줄고 중계가 늘어요.') + '</div></div>'
     b += '<div><h2>열기 실패 이유 (30일)</h2><div class="card">' + list(N.failBy.map((x) => [FAILL[x[0]] || x[0], x[1]]), '#f87171', '실패 기록이 없어요.') + '</div></div></div>'
     b += '<h2>버전별 서버 켜기 (30일)</h2><div class="card">'
     if (!I.health.length) b += '<p style="margin:0;color:var(--t3);font-size:13px">1.4.1부터 모여요.</p>'
@@ -245,6 +246,7 @@ function render(d) {
     if (mx && mx.total) {
       u += '<h2>이름 주소를 쓰는 서버 (지금 저장된 이름 기준)</h2><div class="card"><table>'
       u += '<tr><td>저장된 이름</td><td class="n">' + fmt(mx.total) + '</td></tr>'
+      u += '<tr><td>자체 중계로 여는 서버</td><td class="n">' + pc((mx.relay || 0) / mx.total) + '</td></tr>'
       u += '<tr><td>터널(playit)로 여는 서버</td><td class="n">' + pc(mx.tunnel / mx.total) + '</td></tr>'
       u += '<tr><td>배드락 서버</td><td class="n">' + pc(mx.bedrock / mx.total) + '</td></tr>'
       u += '<tr><td>기본 포트가 아닌 서버</td><td class="n">' + pc(mx.custom / mx.total) + '</td></tr>'

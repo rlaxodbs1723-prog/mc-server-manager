@@ -150,14 +150,16 @@ export function funnel(counts) {
 }
 
 // ---------- 접속 성공률 ----------
-// net: { upnp, manual, reach, blocked, tunnel, tunnelFail, fail: {이유: n} }
+// net: { upnp, manual, reach, blocked, tunnel, tunnelFail, relay, 'relay-reach', 'relay-blocked', 'relay-failover', fail: {이유: n} }
+// 자체 중계(1.4.2~): relay는 중계로 연 횟수, relay-reach/relay-blocked는 그 뒤 밖에서 확인한 결과
 // 공유기가 열어 준 뒤 밖에서 확인(reach/blocked)한 결과와, 직접 열어 둔 포트·터널까지 합쳐 "주소가 실제로 쓸 수 있었는지"를 센다.
 // (공유기 → 막힘 → 터널로 넘어간 사람은 막힘과 터널에 둘 다 들어가서 시도 수가 조금 부풀 수 있다)
 export function netSummary(net) {
   const n = (k) => net[k] ?? 0
   const failTotal = sum(Object.values(net.fail ?? {}))
-  const good = n('reach') + n('manual') + n('tunnel')
-  const attempts = good + n('blocked') + n('tunnelFail') + failTotal
+  const good = n('reach') + n('manual') + n('tunnel') + n('relay-reach')
+  const attempts = good + n('blocked') + n('tunnelFail') + n('relay-blocked') + failTotal
+  const relayChecked = n('relay-reach') + n('relay-blocked')
   const checked = n('reach') + n('blocked')
   return {
     attempts,
@@ -167,6 +169,9 @@ export function netSummary(net) {
     checked,
     reachRate: checked > 0 ? n('reach') / checked : null,
     tunnel: n('tunnel'),
+    relay: n('relay'),
+    relayReachRate: relayChecked > 0 ? n('relay-reach') / relayChecked : null,
+    relayFailover: n('relay-failover'),
     failTotal,
     failBy: Object.entries(net.fail ?? {}).sort((a, b) => b[1] - a[1])
   }
