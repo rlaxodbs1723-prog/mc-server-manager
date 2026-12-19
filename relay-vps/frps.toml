@@ -8,12 +8,13 @@ webServer.port = 7500
 webServer.user = "admin"
 webServer.password = "{{ .Envs.FRPS_DASH_PASS }}"
 
+# 로그는 [[httpPlugins]] 위에 둬야 한다 (아래에 두면 플러그인 칸으로 읽혀 frps가 안 켜진다)
+log.to = "/var/log/frps.log"
+log.level = "warn" # info로 두면 접속자 IP와 호스트 컴퓨터 이름이 기록에 남는다. 개인 정보라 warn으로 둔다
+log.maxDays = 3
+
 [[httpPlugins]]
 name = "ticket"
 addr = "127.0.0.1:7100"
 path = "/h"
 ops = ["Login", "NewProxy"]
-
-log.to = "/var/log/frps.log"
-log.level = "warn" # info로 두면 접속자 IP와 호스트 컴퓨터 이름이 기록에 남는다. 개인 정보라 warn으로 둔다
-log.maxDays = 3

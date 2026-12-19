@@ -295,7 +295,7 @@ export async function startServer(folderPath: string, { java, args, bedrock = fa
 
   // 한국어 Windows에서 Java 출력이 CP949로 나와 글자가 깨지지 않도록 UTF-8로 고정한다.
   // 언어도 영어로 고정한다. Fabric 등이 오류를 한국어로 번역하면 튕김 분석이 문장을 알아보지 못한다
-  const encoding = bedrock ? [] : ['-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8', '-Duser.language=en', '-Duser.country=US', '-Dterminal.ansi=true']
+  const encoding = bedrock ? [] : ['-Dfile.encoding=UTF-8', '-Dstdin.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8', '-Duser.language=en', '-Duser.country=US', '-Dterminal.ansi=true']
   const fullArgs = [...encoding, ...args]
   const mark = path.join(folderPath, RUNNING_MARK)
   const uncleanLast = fs.existsSync(mark)

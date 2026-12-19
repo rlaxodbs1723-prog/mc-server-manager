@@ -4,7 +4,7 @@
 // - 앱을 켜면 서버도 켜기
 // - 들어온 사람에게 환영 메시지
 import { automationWithDefaults, type ServerAutomation } from '../shared-types'
-import { bedrockTellraw, isBedrockFolder } from './bedrock'
+import { bedrockTellraw, isBedrockFolder, javaTellraw } from './bedrock'
 import { notify } from './notify'
 import os from 'os'
 import { appLog, getPlayers, getState, onServerEvent, quietQuery, sendQuiet, stopServer } from './runner'
@@ -54,7 +54,7 @@ onServerEvent((e) => {
     if (before.has(name) || !(bedrock ? /^[A-Za-z0-9 _#.-]{1,32}$/ : PLAYER_NAME).test(name)) continue
     const text = welcome.replace(/\{name\}/g, name)
     // tellraw: 그 사람에게만, 앱이 보낸 티 없이 보인다. 콘솔에는 안 찍는다
-    const cmd = bedrock ? bedrockTellraw(`"${name}"`, `§e${text}`) : `tellraw ${name} ${JSON.stringify({ text, color: 'yellow' })}`
+    const cmd = bedrock ? bedrockTellraw(`"${name}"`, `§e${text}`) : javaTellraw(name, text, 'yellow')
     if (bedrock) void welcomeWhenSpawned(e.folderPath, cmd)
     else setTimeout(() => sendQuiet(e.folderPath, cmd), 1500)
   }

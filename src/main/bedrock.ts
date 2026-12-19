@@ -294,6 +294,12 @@ export function bedrockTellraw(target: string, text: string): string {
   return `tellraw ${target} ${json}`
 }
 
+// 자바 서버용: 한글을 \uXXXX로 바꿔 보낸다. 콘솔(stdin)을 읽는 글자 인코딩이 PC·자바 버전마다 달라 한글이 깨질 수 있어서, 영문자·숫자만으로 보내면 항상 같다
+export function javaTellraw(target: string, text: string, color?: string): string {
+  const json = JSON.stringify(color ? { text, color } : { text }).replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+  return `tellraw ${target} ${json}`
+}
+
 // ---------- 서버 설정 ----------
 // server.properties의 server-udp-ports 값: 접속자 모두가 UDP 포트 하나(server-port와 같은 번호)를 같이 쓴다. 공유기에서 TCP·UDP 같은 번호만 열면 된다.
 // 공인 IP를 알면 앞에 붙인다 (서버가 접속자에게 알려 주는 주소. IP를 붙일 땐 두 포트 번호를 다 써야 한다)
