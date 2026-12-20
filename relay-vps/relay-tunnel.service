@@ -1,0 +1,16 @@
+[Unit]
+Description=CubePanel relay tunnel (frp 없는 새 중계, 앱 1.4.4+)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/cubepanel-relay.env
+WorkingDirectory=/opt/cubepanel-relay
+ExecStart=/usr/bin/node /opt/cubepanel-relay/tunnel.mjs
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

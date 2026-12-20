@@ -65,10 +65,20 @@ export async function accounts(key, authService) {
 // 사이트 방문(/, /download 등)과 유입 경로·나라도 같이 받는다
 export async function usage(token) {
   if (!token) throw new Error('GoatCounter 토큰이 없어요')
+  // GoatCounter는 초당 요청 수를 제한해서(429), 하나씩 보내고 막히면 잠깐 기다렸다 다시 보낸다
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const api = async (p, q) => {
-    const res = await fetch(`https://cubepanel.goatcounter.com/api/v0/${p}?${q}`, { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } })
-    if (!res.ok) throw new Error(`GoatCounter 응답 ${res.status}`)
-    return res.json()
+    for (let tryNo = 0; ; tryNo++) {
+      const res = await fetch(`https://cubepanel.goatcounter.com/api/v0/${p}?${q}`, { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } })
+      if (res.status === 429 && tryNo < 5) {
+        const after = Number(res.headers.get('Retry-After'))
+        await wait(after > 0 ? Math.min(after, 10) * 1000 : 1500 * (tryNo + 1))
+        continue
+      }
+      if (!res.ok) throw new Error(`GoatCounter 응답 ${res.status}`)
+      await wait(300)
+      return res.json()
+    }
   }
   const range = (start, end, extra = {}) => new URLSearchParams({ start: start.toISOString(), end: end.toISOString(), ...extra })
   const hits = async (start, end) => {
@@ -79,8 +89,11 @@ export async function usage(token) {
       const q = range(start, end, { limit: '100', daily: 'true' })
       for (const id of exclude) q.append('exclude_paths', String(id))
       const j = await api('stats/hits', q)
-      out.push(...(j.hits ?? []))
-      if (!j.more) break
+      // 같은 쪽이 다시 오면 겹쳐 세지 않게 이미 받은 경로는 뺀다
+      const seen = new Set(out.map((h) => h.path_id))
+      const fresh = (j.hits ?? []).filter((h) => !seen.has(h.path_id))
+      out.push(...fresh)
+      if (!j.more || fresh.length === 0) break
       exclude = out.map((h) => h.path_id)
     }
     return out
@@ -88,12 +101,10 @@ export async function usage(token) {
   const now = new Date()
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   const from30 = new Date(midnight - 29 * 86400_000)
-  const [today, all, refs, locs] = await Promise.all([
-    hits(midnight, now),
-    hits(from30, now),
-    api('stats/toprefs', range(from30, now, { limit: '20' })),
-    api('stats/locations', range(from30, now, { limit: '10' }))
-  ])
+  const today = await hits(midnight, now)
+  const all = await hits(from30, now)
+  const refs = await api('stats/toprefs', range(from30, now, { limit: '20' }))
+  const locs = await api('stats/locations', range(from30, now, { limit: '10' }))
   const app = all.filter((h) => String(h.path).startsWith('app-'))
   const site = all.filter((h) => String(h.path).startsWith('/'))
   const sum = (list, prefix) => list.filter((h) => h.path.startsWith(prefix)).reduce((n, h) => n + (h.count ?? 0), 0)

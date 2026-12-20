@@ -339,7 +339,7 @@ function render(d) {
     t += '</div>'
     t += '<div class="row2"><div><h2>날짜별 데이터 (MB)</h2><div class="card">' + bars(R.days.map((x) => [x.day, Math.round((x.up + x.down) / 1e6)]), 'var(--violet)') + small('접속자↔내 컴퓨터 양쪽 방향을 합친 양이에요. 서버에서 나가는 양(요금 기준)은 이 합계에 가까워요.') + '</div></div>'
     t += '<div><h2>쓰는 서버 수 (날짜별)</h2><div class="card">' + bars(R.days.map((x) => [x.day, x.owners]), 'var(--green)') + '</div></div></div>'
-    t += '<h2>가장 많이 쓴 서버 (30일, 누구인지는 알 수 없는 표식)</h2><div class="card">' + list(R.top.map((x) => [x.owner.slice(0, 6), Math.round(x.bytes / 1e6)]), 'var(--violet)', '아직 기록이 없어요.') + small('MB 단위예요. 한 서버가 혼자 많이 쓰는지 볼 때 써요.') + '</div>'
+    t += '<h2>가장 많이 쓴 서버 (30일, 중계 주소)</h2><div class="card">' + list(R.top.map((x) => [x.addr || x.owner.slice(0, 6) + ' (주소 반납됨)', Math.round(x.bytes / 1e6)]), 'var(--violet)', '아직 기록이 없어요.') + small('MB 단위예요. 한 서버가 혼자 많이 쓰는지 볼 때 써요.') + '</div>'
     t += small('예상 요금은 이 서버 요금표 기준 가정이에요 (월 ' + FREE_GB + 'GB 포함, 초과 GB당 ' + WON_PER_GB + '원, 기본 ' + fmt(BASE_WON) + '원). 하루 평균이 흔들리면 크게 달라질 수 있어요.')
     rly = t
   }

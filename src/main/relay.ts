@@ -1,6 +1,7 @@
-// 자체 중계(frp): 공유기로 포트를 못 열 때, 우리 서울 서버(relay.cubepanel.kr)를 거쳐 밖에서 접속하게 한다.
+// 자체 중계: 공유기로 포트를 못 열 때, 우리 서울 서버(relay.cubepanel.kr)를 거쳐 밖에서 접속하게 한다.
 // playit과 달리 사용자가 로그인할 게 없다: 앱이 서버마다 무작위 열쇠를 만들어 중계 API(/api/relay)에 "포트 주세요"라고 하면, 포트와 티켓(짧은 시간 쓰는 입장권)을 받는다.
-// 그 티켓을 frpc(frp 클라이언트)에 넘겨 연결한다. 비밀 값은 앱에 없다. 서버 쪽은 relay/relay.mjs, relay-vps/ 참고.
+// 1.4.4부터는 그 티켓으로 우리 중계 서버(relay-vps/tunnel.mjs, 포트 7001)에 앱이 직접 붙는다 (relaytunnel.ts). frpc.exe를 받아 실행하지 않아 백신에 안 걸리고 맥에서도 된다.
+// 새 중계 서버에 못 붙으면(아직 안 켜졌거나 막힘) 예전처럼 frpc로 한 번 더 시도한다 (Windows만). 비밀 값은 앱에 없다. 서버 쪽은 relay/relay.mjs, relay-vps/ 참고.
 // 자바(TCP)·배드락(UDP)·보이스챗(UDP)·Geyser(UDP)를 한 번에 연다.
 import { execFileSync, spawn, type ChildProcess } from 'child_process'
 import crypto from 'crypto'
@@ -10,6 +11,7 @@ import { app } from 'electron'
 import { readEntries } from './clientjar'
 import { downloadFile, HEADERS } from './download'
 import { patchServerInfo, readServerInfo } from './servers'
+import { Tunnel, TunnelRefused, type TunnelOpen } from './relaytunnel'
 
 const FRP_VERSION = '0.72.1'
 const FRP_ZIP_URL = `https://github.com/fatedier/frp/releases/download/v${FRP_VERSION}/frp_${FRP_VERSION}_windows_amd64.zip`
@@ -22,6 +24,7 @@ const RENEW_CHECK_MS = 60 * 60_000
 // 시험용: MCSM_RELAY_API / MCSM_RELAY_PORT / MCSM_FRPC 로 시험 서버·내려받지 않은 frpc를 쓴다
 const API = (): string => process.env.MCSM_RELAY_API ?? 'https://cubepanel.kr/api/relay'
 const SERVER_PORT = (): number => Number(process.env.MCSM_RELAY_PORT) || 7000
+const TUNNEL_PORT = (): number => Number(process.env.MCSM_TUNNEL_PORT) || 7001
 
 export type RelayKind = 'java' | 'bedrock' | 'voice' | 'geyser'
 export type RelayCode = 'disabled' | 'full' | 'limit' | 'unsupported' | 'blocked' | 'unreachable' | 'api' | 'not-configured'
@@ -118,7 +121,27 @@ export const onRelayHealth = (fn: (state: 'down' | 'up', folderPath: string) => 
 
 const pidFile = (folderPath: string): string => path.join(dir(), `${idOf(folderPath)}.pid`)
 
+// 새 방식(앱이 직접 붙음)으로 열린 중계
+interface TunnelRun {
+  tunnel: Tunnel
+  host: string
+  ports: Partial<Record<RelayKind, number>>
+  locals: Partial<Record<RelayKind, number>>
+  exp: number
+  timer: ReturnType<typeof setInterval>
+}
+const tunnels = new Map<string, TunnelRun>()
+
+function closeTunnelRun(folderPath: string): void {
+  const t = tunnels.get(folderPath)
+  if (!t) return
+  tunnels.delete(folderPath)
+  clearInterval(t.timer)
+  t.tunnel.close()
+}
+
 function killProc(folderPath: string): void {
+  closeTunnelRun(folderPath)
   const r = running.get(folderPath)
   if (!r) return
   running.delete(folderPath)
@@ -175,14 +198,69 @@ export function markRelayUsed(folderPath: string, used: boolean): void {
 
 // 이 서버의 포트들을 중계로 연다. locals: 종류 -> 이 컴퓨터에서 서버가 쓰는 포트. 돌려주는 값: 접속 주소(host)와 종류별 중계 포트
 export async function openRelay(folderPath: string, locals: Partial<Record<RelayKind, number>>): Promise<{ host: string; ports: Partial<Record<RelayKind, number>> }> {
-  if (process.platform !== 'win32' && !process.env.MCSM_FRPC) throw new RelayError('unsupported', '자체 중계는 아직 Windows에서만 지원해요.')
   const kinds = (Object.keys(locals) as RelayKind[]).filter((k) => locals[k] != null)
   if (!kinds.length) throw new RelayError('unsupported', '열 포트가 없어요.')
   const l = await lease(folderPath, kinds)
+  try {
+    return await startTunnel(folderPath, locals, l)
+  } catch (e) {
+    // 티켓·포트를 거절당한 건 frp로 가도 똑같다
+    if (e instanceof TunnelRefused) throw new RelayError(e.code === 'full' ? 'full' : 'blocked', '중계 서버가 이 연결을 받지 않았어요.')
+    console.log(`[relay] 새 중계 서버에 못 붙어서 frp로 시도: ${(e as Error).message}`)
+    lastWay = 'frp'
+  }
+  if (process.platform !== 'win32' && !process.env.MCSM_FRPC) throw new RelayError('unreachable', '자체 중계 서버에 연결하지 못했어요.')
   await ensureFrpc().catch((e) => {
     throw e instanceof RelayError ? e : new RelayError('unsupported', `중계 프로그램을 준비하지 못했어요: ${(e as Error).message}`)
   })
   return start(folderPath, locals, l)
+}
+
+// 어느 방식으로 열었는지 (통계용: tunnel = 새 방식, frp = 예전 방식으로 넘어감)
+let lastWay: 'tunnel' | 'frp' = 'tunnel'
+export const lastRelayWay = (): 'tunnel' | 'frp' => lastWay
+
+// 종류별로 열 포트: 자바는 TCP, 배드락·보이스챗은 UDP, Geyser는 같은 번호의 TCP(신호)+UDP(게임)
+function tunnelOpens(locals: Partial<Record<RelayKind, number>>, l: Lease): TunnelOpen[] {
+  return (Object.keys(locals) as RelayKind[])
+    .filter((k) => locals[k] != null && l.ports[k] != null)
+    .map((k) => ({ port: l.ports[k] as number, local: locals[k] as number, tcp: k === 'java' || k === 'geyser', udp: k !== 'java' }))
+}
+
+async function startTunnel(folderPath: string, locals: Partial<Record<RelayKind, number>>, l: Lease): Promise<{ host: string; ports: Partial<Record<RelayKind, number>> }> {
+  killProc(folderPath)
+  const tunnel = new Tunnel({
+    host: l.host,
+    port: TUNNEL_PORT(),
+    ticket: l.ticket,
+    open: tunnelOpens(locals, l),
+    plain: process.env.MCSM_TUNNEL_PLAIN === '1',
+    onHealth: (state) => {
+      if (tunnels.get(folderPath)?.tunnel === tunnel) healthCb?.(state, folderPath)
+    },
+    log: (m) => console.log(m)
+  })
+  await tunnel.start()
+  lastWay = 'tunnel'
+  // 티켓은 7일 유효하다. 오래 켜 둔 서버는 만료 전에 새 티켓으로 다시 연결한다 (잠깐 끊긴다)
+  const t: TunnelRun = {
+    tunnel,
+    host: l.host,
+    ports: l.ports,
+    locals,
+    exp: l.exp,
+    timer: setInterval(() => {
+      if (t.exp - Date.now() > RENEW_BEFORE_MS || tunnels.get(folderPath) !== t) return
+      lease(folderPath, Object.keys(locals) as RelayKind[])
+        .then(async (nl) => {
+          if (tunnels.get(folderPath) === t) await startTunnel(folderPath, locals, nl)
+        })
+        .catch(() => undefined)
+    }, RENEW_CHECK_MS)
+  }
+  t.timer.unref?.()
+  tunnels.set(folderPath, t)
+  return { host: l.host, ports: l.ports }
 }
 
 async function start(folderPath: string, locals: Partial<Record<RelayKind, number>>, l: Lease): Promise<{ host: string; ports: Partial<Record<RelayKind, number>> }> {
@@ -256,15 +334,15 @@ async function start(folderPath: string, locals: Partial<Record<RelayKind, numbe
   return { host: l.host, ports: l.ports }
 }
 
-export const relayOpen = (folderPath: string): boolean => running.has(folderPath)
-export const relayDown = (folderPath: string): boolean => running.get(folderPath)?.down === true
+export const relayOpen = (folderPath: string): boolean => running.has(folderPath) || tunnels.has(folderPath)
+export const relayDown = (folderPath: string): boolean => running.get(folderPath)?.down === true || tunnels.get(folderPath)?.tunnel.isDown === true
 
 export function closeRelay(folderPath: string): void {
   killProc(folderPath)
 }
 
 export function closeAllRelays(): void {
-  for (const f of [...running.keys()]) killProc(f)
+  for (const f of new Set([...running.keys(), ...tunnels.keys()])) killProc(f)
 }
 
 // 서버를 지울 때·열쇠를 버릴 때: 중계 서버의 배정을 돌려준다 (못 해도 괜찮다. 14일 지나면 저절로 풀린다)

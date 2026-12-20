@@ -13,7 +13,7 @@ import { domainProblem, refreshDomain, setDomainOffline } from './domain'
 import { originalPort } from './tempport'
 import { track, trackOnce } from './usage'
 import { closeAllTunnels, closeTunnel, linkTunnel, markTunnelUsed, onTunnelHealth, openTunnel, tunnelLinked, wasTunnelUsed } from './tunnel'
-import { closeAllRelays, closeRelay, killLeftoverRelays, markRelayUsed, onRelayHealth, openRelay, relayEnabled, RelayError, wasRelayUsed, type RelayKind } from './relay'
+import { closeAllRelays, closeRelay, killLeftoverRelays, markRelayUsed, onRelayHealth, openRelay, relayEnabled, RelayError, wasRelayUsed, lastRelayWay, type RelayKind } from './relay'
 
 const status = new Map<string, InviteStatus>() // 서버 폴더 -> 초대 상태
 const openedPorts = new Map<string, number>() // 서버 폴더 -> 열어 둔 포트
@@ -365,15 +365,43 @@ export function setInviteDomain(folderPath: string, host: string | undefined): v
   void _old
   const problem = host ? undefined : domainProblem(folderPath) // 이름 주소가 있는데 못 갱신했으면 이유를 같이 보여 준다
   set(folderPath, host ? { ...rest, domain: host } : problem ? { ...rest, domainError: problem } : rest)
-  if (host) startDomainBeat(folderPath)
+  if (host) {
+    startDomainBeat(folderPath)
+    const r = domainRetries.get(folderPath)
+    if (r) clearTimeout(r.timer)
+    domainRetries.delete(folderPath)
+  } else if (problem) retryDomainLater(folderPath)
+}
+
+// 이름 주소를 못 이었으면(주로 DNS 칸이 꽉 참: 꺼진 서버의 기록이 치워지면 자리가 난다) 켜져 있는 동안 몇 분마다 다시 해 본다
+const DOMAIN_RETRY_MS = 3 * 60 * 1000
+const DOMAIN_RETRY_MAX = 20 // 1시간
+const domainRetries = new Map<string, { timer: ReturnType<typeof setTimeout>; n: number }>()
+function retryDomainLater(folderPath: string): void {
+  const prev = domainRetries.get(folderPath)
+  if (prev) clearTimeout(prev.timer)
+  const n = (prev?.n ?? 0) + 1
+  if (n > DOMAIN_RETRY_MAX) return void domainRetries.delete(folderPath)
+  const timer = setTimeout(() => {
+    if (status.get(folderPath)?.state !== 'open') return void domainRetries.delete(folderPath)
+    applyDomain(folderPath)
+  }, DOMAIN_RETRY_MS)
+  timer.unref()
+  domainRetries.set(folderPath, { timer, n })
 }
 
 // 이름 주소를 정하거나 바꾼 직후: 열려 있는 서버의 접속 주소를 바로 이름 주소로 바꿔 보여 준다 (없앴으면 IP 주소로 되돌린다)
+// 중계로 연 Geyser 서버인지 (이름 주소에 배드락용 기록도 같이 둬야 한다)
+const relayGeyserOf = (cur: InviteStatus): boolean => !!(cur as { relay?: boolean }).relay && !!(cur as { bedrockJoin?: unknown }).bedrockJoin
+
 export function applyDomain(folderPath: string): void {
   const cur = status.get(folderPath)
   if (cur?.state !== 'open') return
   const bedrock = isBedrockFolder(folderPath)
-  void refreshDomain(folderPath, cur.tunnel ? cur.address : undefined).then((host) => setInviteDomain(folderPath, host ? domainAddress(host, cur.port, bedrock) : undefined))
+  void refreshDomain(folderPath, cur.tunnel ? cur.address : undefined, { geyser: relayGeyserOf(cur) }).then((host) =>
+    // 터널·중계 주소는 이름만 보여 준다 (포트는 SRV가 알려 준다). openViaRelay와 같게
+    setInviteDomain(folderPath, host ? (cur.tunnel ? host : domainAddress(host, cur.port, bedrock)) : undefined)
+  )
 }
 
 // 켜져 있는 동안 주기적으로 "아직 켜져 있다"고 알린다. 그래야 소식이 끊긴 기록과 구별되고, 지워졌더라도 다시 만들어진다
@@ -384,7 +412,7 @@ function startDomainBeat(folderPath: string): void {
   const timer = setInterval(() => {
     const cur = status.get(folderPath)
     if (cur?.state !== 'open') return
-    void refreshDomain(folderPath, cur.tunnel ? cur.address : undefined)
+    void refreshDomain(folderPath, cur.tunnel ? cur.address : undefined, { geyser: relayGeyserOf(cur) }) // Geyser 표시를 빼면 배드락용 기록이 지워진다
   }, DOMAIN_BEAT_MS)
   timer.unref()
   domainBeats.set(folderPath, timer)
@@ -461,6 +489,7 @@ async function openViaRelay(folderPath: string, port: number, lan: string[], seq
     const bedrockJoin = ports.geyser ? { host, port: ports.geyser } : undefined
     set(folderPath, { state: 'open', address, lan, port, tunnel: true, relay: true, checking: true, ...(bedrockJoin && { bedrockJoin }) })
     track('net-relay')
+    track(`net-relay-via-${lastRelayWay()}`) // 새 중계(tunnel)로 열었는지, frp로 넘어갔는지
     markRelayUsed(folderPath, true)
     markTunnelUsed(folderPath, false)
     if (voicechatPort(folderPath, port).length && !voiceHostIsTunnel(folderPath)) appLog(folderPath, '[앱] 보이스챗은 서버를 한 번 껐다 켜면 중계로 이어져요.')

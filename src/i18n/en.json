@@ -2444,5 +2444,10 @@
  "목록 보기 ({0}명)": "View list ({0})",
  "화이트리스트 {0}명": "Whitelist ({0})",
  "[앱] 배드락 접속(Geyser) 설정 파일(plugins/Geyser-Spigot/config.yml)이 깨져서 배드락으로 들어올 수 없어요. 서버를 다시 켜면 앱이 고쳐 볼게요. 그래도 안 되면 서버를 끄고 그 파일을 지운 뒤 켜 주세요 (새로 만들어져요).": "[App] The Bedrock join (Geyser) config file (plugins/Geyser-Spigot/config.yml) is broken, so Bedrock players can't join. Restart the server and the app will try to fix it. If that doesn't work, stop the server, delete that file, and start again (it will be recreated).",
- "[앱] 배드락 접속(Geyser) 설정 파일이 깨져 있어서 고쳤어요. 이제 배드락으로 들어올 수 있어요.": "[App] The Bedrock join (Geyser) config file was broken, so it was fixed. Bedrock players can join now."
+ "[앱] 배드락 접속(Geyser) 설정 파일이 깨져 있어서 고쳤어요. 이제 배드락으로 들어올 수 있어요.": "[App] The Bedrock join (Geyser) config file was broken, so it was fixed. Bedrock players can join now.",
+ "[relay] 새 중계 서버에 못 붙어서 frp로 시도: {0}": "[relay] Could not reach the new relay server, trying frp: {0}",
+ "중계 서버가 거절했어요 ({0})": "The relay server refused ({0})",
+ "중계 서버 연결 시간 초과": "Relay server connection timed out",
+ "중계 서버가 연결을 끊었어요": "The relay server closed the connection",
+ "[relay] 다시 연결 실패: {0}": "[relay] Reconnect failed: {0}"
 }
