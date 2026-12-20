@@ -30,6 +30,8 @@ const JOIN_WAIT_MS = 10_000
 const MAX_SESSIONS = 300
 const MAX_TCP_PER_SESSION = 100
 const MAX_PENDING = 50
+const MAX_UDP_PEERS = 500 // 포트 하나에 동시에 기억할 UDP 상대 수
+const UDP_PEER_TTL_MS = 5 * 60_000 // 이만큼 아무것도 안 보낸 상대에게는 더 보내지 않는다
 const CONTROL_HIGH_WATER = 4 * 1024 * 1024 // 제어 연결에 이만큼 쌓이면 UDP는 버린다 (게임 UDP는 늦게 가느니 버리는 게 낫다)
 
 export function frame(type, payload = Buffer.alloc(0)) {
@@ -142,18 +144,25 @@ export function createTunnelServer(opts) {
   function pipe(s, player, app, lim) {
     s.conns.add(player)
     s.conns.add(app)
-    const flow = (from, to, isDown) =>
+    // 멈춘 이유가 둘(받는 쪽이 밀림, 속도 상한)이라 둘 다 풀렸을 때만 다시 흐르게 한다
+    const flow = (from, to, isDown) => {
+      let draining = false
+      let slowed = false
+      const go = () => !draining && !slowed && from.resume()
       from.on('data', (d) => {
         isDown ? add(s.owner, 0, d.length) : add(s.owner, d.length, 0)
-        if (!to.write(d)) {
+        if (!to.write(d) && !draining) {
+          draining = true
           from.pause()
-          to.once('drain', () => from.resume())
+          to.once('drain', () => ((draining = false), go()))
         }
-        if (!lim.take(d.length)) {
+        if (!lim.take(d.length) && !slowed) {
+          slowed = true
           from.pause()
-          setTimeout(() => from.resume(), lim.waitMs())
+          setTimeout(() => ((slowed = false), go()), lim.waitMs())
         }
       })
+    }
     flow(player, app, false)
     flow(app, player, true)
     const end = () => {
@@ -208,12 +217,17 @@ export function createTunnelServer(opts) {
             u.bind(o.port, bindHost, res)
           })
           u.on('error', () => undefined)
+          // 먼저 보내 온 상대에게만 답을 보낸다 (앱이 아무 주소나 적어 이 서버를 남을 공격하는 데 쓰지 못하게)
+          const peers = new Map()
           u.on('message', (msg, r) => {
+            const peer = `${r.address}:${r.port}`
+            if (!peers.has(peer) && peers.size >= MAX_UDP_PEERS) return
+            peers.set(peer, Date.now())
             if (ctl.writableLength > CONTROL_HIGH_WATER || !lim.take(msg.length)) return
             add(s.owner, msg.length, 0)
-            ctl.write(udpFrame(o.port, `${r.address}:${r.port}`, msg))
+            ctl.write(udpFrame(o.port, peer, msg))
           })
-          s.udps.set(o.port, Object.assign(u, { lim }))
+          s.udps.set(o.port, Object.assign(u, { lim, peers }))
         }
       }
     } catch (e) {
@@ -225,6 +239,8 @@ export function createTunnelServer(opts) {
     log(`열림 ${s.owner} ${open.map((o) => o.port).join(',')}`)
     s.timer = setInterval(() => {
       if (Date.now() - s.last > DEAD_MS) return closeSession(s, '응답 없음')
+      const old = Date.now() - UDP_PEER_TTL_MS
+      for (const u of s.udps.values()) for (const [p, t] of u.peers) if (t < old) u.peers.delete(p)
       ctl.write(frame(T.PING))
     }, PING_MS)
     s.timer.unref?.()
@@ -276,8 +292,10 @@ export function createTunnelServer(opts) {
           else if (type === T.UDP) {
             const m = parseUdp(body)
             const u = m && s.udps.get(m.port)
-            const [host, port] = m ? [m.peer.slice(0, m.peer.lastIndexOf(':')), Number(m.peer.slice(m.peer.lastIndexOf(':') + 1))] : []
-            if (u && port && u.lim.take(m.data.length)) {
+            const seen = u?.peers.get(m.peer)
+            if (!u || !seen || Date.now() - seen > UDP_PEER_TTL_MS) return
+            const [host, port] = [m.peer.slice(0, m.peer.lastIndexOf(':')), Number(m.peer.slice(m.peer.lastIndexOf(':') + 1))]
+            if (port && u.lim.take(m.data.length)) {
               add(s.owner, 0, m.data.length)
               u.send(m.data, port, host)
             }

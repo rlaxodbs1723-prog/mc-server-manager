@@ -89,6 +89,19 @@ ok((await udpAsk(relayUdp, 'ping')) === 'pong:ping', '밖에서 UDP로 보내면
 const u2 = await Promise.all([udpAsk(relayUdp, 'a'), udpAsk(relayUdp, 'b'), udpAsk(relayUdp, 'c')])
 ok(u2.join(',') === 'pong:a,pong:b,pong:c', '여러 사람이 동시에 (보낸 사람마다 따로)')
 
+console.log('남에게 UDP를 쏘지 못한다')
+const victim = dgram.createSocket('udp4')
+let hit = 0
+victim.on('message', () => hit++)
+await new Promise<void>((r) => victim.bind(0, '127.0.0.1', () => r()))
+const vp = victim.address().port
+// 앱인 척 제어 연결로 "이 주소로 보내 줘"를 직접 보낸다 (그 주소는 먼저 보낸 적이 없다)
+const { udpFrame } = await import('../relay-vps/tunnel.mjs')
+;(tun as unknown as { ctl: net.Socket }).ctl.write(udpFrame(relayUdp, `127.0.0.1:${vp}`, Buffer.from('attack')))
+await sleep(500)
+ok(hit === 0, '먼저 보내 온 적 없는 주소로는 보내지 않는다')
+victim.close()
+
 console.log('사용량')
 const rows = srv.takeUsage()
 ok(rows.length === 1 && rows[0].o === owner && rows[0].up > 2_000_000 && rows[0].down > 2_000_000, `소유자별 사용량이 쌓인다 (${rows[0]?.up}/${rows[0]?.down})`)
