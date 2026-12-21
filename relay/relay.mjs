@@ -75,7 +75,7 @@ export function d1RelayStore(db) {
     async usageSummary(sinceDay) {
       await init()
       const days = (await db.prepare('SELECT day, SUM(up) AS up, SUM(down) AS down, COUNT(*) AS owners FROM relay_usage WHERE day >= ? GROUP BY day ORDER BY day').bind(sinceDay).all()).results ?? []
-      const top = (await db.prepare("SELECT owner, (SELECT coalesce((SELECT n.name || '.cubepanel.kr' FROM names n WHERE n.port = l.port AND n.target = 'relay.cubepanel.kr' ORDER BY n.last_seen DESC LIMIT 1), 'relay.cubepanel.kr:' || l.port) FROM relay_leases l WHERE l.owner = relay_usage.owner ORDER BY kind = 'java' DESC, port LIMIT 1) AS addr, SUM(up) + SUM(down) AS bytes FROM relay_usage WHERE day >= ? GROUP BY owner ORDER BY bytes DESC LIMIT 10").bind(sinceDay).all()).results ?? []
+      const top = (await db.prepare("SELECT owner, (SELECT coalesce((SELECT n.name || '.cubepanel.kr' FROM names n WHERE n.port = l.port AND n.target = 'relay.cubepanel.kr' ORDER BY n.last_seen DESC LIMIT 1), 'relay.cubepanel.kr:' || l.port) FROM relay_leases l WHERE l.owner = relay_usage.owner ORDER BY kind = 'java' DESC, port LIMIT 1) AS addr, SUM(up) + SUM(down) AS bytes FROM relay_usage WHERE day >= ? GROUP BY owner ORDER BY bytes DESC LIMIT 30").bind(sinceDay).all()).results ?? []
       const leases = (await db.prepare('SELECT COUNT(DISTINCT owner) AS owners, COUNT(*) AS ports FROM relay_leases').first()) ?? { owners: 0, ports: 0 }
       return { days, top, leases }
     }
