@@ -63,11 +63,21 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
         {help && <InviteHelp folderPath={folderPath} invite={invite} bedrock={bedrock} onClose={() => setHelp(false)} />}
       </>
     )
+  if (invite.state === 'opening' && invite.playitWait && !remote)
+    return (
+      <span className="invite-inline muted" title="playit은 무료 터널이에요. 승인하면 이 컴퓨터로 친구가 들어올 수 있는 주소를 만들어요. 3분 안에 승인하지 않으면 CubePanel 중계 주소로 열어요.">
+        <span className="spinner" />
+        브라우저에서 playit 승인을 기다리는 중…
+        <button className="link-btn" onClick={() => void window.api.openClaimPage()}>
+          다시 열기
+        </button>
+      </span>
+    )
   if (invite.state === 'opening')
     return (
       <span className="invite-inline muted" title={lanHint}>
         <span className="spinner" />
-        {slow ? '공유기에서 포트가 열려 있는지 확인하는 중이에요 (최대 3분)…' : '접속 주소 준비 중…'}
+        {slow ? '공유기에서 포트가 열려 있는지 확인하는 중이에요…' : '접속 주소 준비 중…'}
       </span>
     )
 

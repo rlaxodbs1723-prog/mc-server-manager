@@ -8,14 +8,14 @@ import { app, shell } from 'electron'
 import { downloadFile } from './download'
 
 const API = 'https://api.playit.gg'
-const AGENT_URL = 'https://github.com/playit-cloud/playit-agent/releases/download/v1.0.10/playit-windows-x86_64-signed.exe'
-const AGENT_SHA256 = '2dbdaad119844cbbc062cc9774b8b462afa5f1b4b7832a9fc5ef4676cae887cf'
+const AGENT_URL = 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playitd-windows-x86_64-signed.exe'
+const AGENT_SHA256 = '7b39d362b045b929e93c52a389172bfc0f323c4e0578255854391a9478d0b636'
 const LINK_TIMEOUT_MS = 10 * 60 * 1000
 const ADDRESS_TIMEOUT_MS = 60 * 1000
 
 const dir = (): string => path.join(app.getPath('userData'), 'playit')
 const secretFile = (): string => path.join(dir(), 'secret.txt')
-const agentExe = (): string => path.join(dir(), 'playit-1.0.10.exe')
+const agentExe = (): string => path.join(dir(), 'playitd-2.1.1.exe')
 const pidFile = (): string => path.join(dir(), 'agent.pid')
 
 let agent: ChildProcess | null = null
@@ -57,7 +57,7 @@ export function openClaimPage(): Promise<void> {
   return claimUrl ? shell.openExternal(claimUrl) : Promise.resolve()
 }
 
-const claimSetup = (code: string): Promise<string> => call<string>('/claim/setup', { code, agent_type: 'self-managed', version: 'playit 1.0.10' })
+const claimSetup = (code: string): Promise<string> => call<string>('/claim/setup', { code, agent_type: 'self-managed', version: 'playit 2.1.1' })
 
 // 승인 코드를 만들어 승인 페이지 주소를 돌려준다 (이미 연결돼 있으면 null). 같은 코드를 다시 쓰고, 안 되면 새로 만든다
 export async function prepareClaim(): Promise<string | null> {
@@ -78,7 +78,7 @@ export async function prepareClaim(): Promise<string | null> {
 }
 
 // 브라우저에서 승인 받기: 코드를 만들고 승인 페이지를 연 뒤, 승인될 때까지 기다렸다가 키를 받아 저장한다
-export async function linkTunnel(): Promise<void> {
+export async function linkTunnel(timeoutMs = LINK_TIMEOUT_MS): Promise<void> {
   if (process.platform !== 'win32') throw new Error('터널 기능은 아직 Windows에서만 지원해요.')
   if (tunnelLinked()) return
   if (FAKE_LINK) {
@@ -93,7 +93,7 @@ export async function linkTunnel(): Promise<void> {
   await prepareClaim()
   const code = pendingCode as string
   await shell.openExternal(`https://playit.gg/claim/${code}`).catch(() => undefined) // 브라우저가 안 열려도 화면의 주소로 승인할 수 있다
-  const end = Date.now() + LINK_TIMEOUT_MS
+  const end = Date.now() + timeoutMs
   try {
     for (;;) {
       if (Date.now() > end) throw new Error('playit 승인을 기다리다 시간이 지났어요. 다시 해 주세요.')
@@ -112,6 +112,26 @@ export async function linkTunnel(): Promise<void> {
   const { secret_key } = await call<{ secret_key: string }>('/claim/exchange', { code })
   fs.mkdirSync(dir(), { recursive: true })
   fs.writeFileSync(secretFile(), secret_key)
+}
+
+// 중계로 연 사람에게 playit 연결을 권하는 것은 7일에 한 번만 (서버를 켤 때마다 브라우저가 열리면 귀찮다)
+const OFFER_EVERY_MS = 7 * 24 * 60 * 60 * 1000
+const offerFile = (): string => path.join(dir(), 'offer.json')
+export function playitOfferDue(): boolean {
+  if (process.platform !== 'win32' || tunnelLinked()) return false
+  try {
+    return Date.now() - (JSON.parse(fs.readFileSync(offerFile(), 'utf8')).at ?? 0) > OFFER_EVERY_MS
+  } catch {
+    return true
+  }
+}
+export function markPlayitOffered(): void {
+  try {
+    fs.mkdirSync(dir(), { recursive: true })
+    fs.writeFileSync(offerFile(), JSON.stringify({ at: Date.now() }))
+  } catch {
+    // 못 써도 다음에 한 번 더 권할 뿐
+  }
 }
 
 export function unlinkTunnel(): void {
@@ -251,14 +271,18 @@ function killLeftover(): void {
   try {
     const pid = Number(fs.readFileSync(pidFile(), 'utf8'))
     // 번호가 다른 프로그램에 다시 쓰였을 수 있어서, playit 파일 이름일 때만 끈다
+    // 1.4.4까지 쓰던 playit 1.0.10이 남아 있을 수도 있다 (같은 연결 통로를 써서 새 것이 못 켜짐)
     if (pid)
-      execFileSync('taskkill', ['/F', '/PID', String(pid), '/FI', `IMAGENAME eq ${path.basename(agentExe())}`], {
-        windowsHide: true,
-        stdio: 'ignore'
-      })
+      for (const name of [path.basename(agentExe()), 'playit-1.0.10.exe'])
+        try {
+          execFileSync('taskkill', ['/F', '/PID', String(pid), '/FI', `IMAGENAME eq ${name}`], { windowsHide: true, stdio: 'ignore' })
+        } catch {
+          // 이 이름이 아님
+        }
   } catch {
     // 없거나 이미 꺼짐
   }
+  fs.rmSync(path.join(dir(), 'playit-1.0.10.exe'), { force: true }) // 옛 프로그램 파일 정리
   fs.rmSync(pidFile(), { force: true })
 }
 
@@ -273,7 +297,9 @@ function stopAgent(): void {
 interface RunData {
   agent_id: string
   tunnels: { id: string; name: string; display_address: string; tunnel_type: string | null; agent_config: { fields: { name: string; value: string }[] } }[]
+  pending?: { id: string; name: string | null; status_msg?: string }[] // playit이 아직 주소를 못 준 터널 (계정 포트 한도를 넘었을 때 등)
 }
+const LIMIT_MSG = 'playit 계정에 터널(포트)이 너무 많아요. playit.gg에서 안 쓰는 터널을 지워 주세요.'
 
 const localPortOf = (t: RunData['tunnels'][number]): number => Number(t.agent_config.fields.find((f) => f.name === 'local_port')?.value)
 
@@ -286,11 +312,33 @@ export async function openTunnel(folderPath: string, port: number, kind: Kind = 
     return await openTunnelWith(folderPath, port, kind)
   } catch (e) {
     // 저장해 둔 키가 playit에서 무효가 됐다(계정·에이전트를 지웠거나 승인을 취소함). 그대로 두면 승인 화면이 안 열리고 같은 오류만 나서 키를 지운다
+    // playit 무료 계정은 연결할 수 있는 컴퓨터(에이전트) 수가 정해져 있다. 넘으면 playit이 이 에이전트를 끈다.
+    // 이때 키를 지우면 다음에 또 승인을 받아 에이전트가 하나 더 생겨서 더 넘치므로, 키는 두고 사이트에서 정리하라고 알린다
+    if (overAgentLimit(e)) throw new Error('playit 계정에 연결된 컴퓨터가 너무 많아요. playit.gg에서 안 쓰는 에이전트를 지워 주세요.')
     if (/InvalidAgentKey/.test(String(e))) {
       unlinkTunnel()
       throw new Error('playit 연결이 풀렸어요. 다시 연결해야 해요.')
     }
     throw e
+  }
+}
+
+// 오류 글에 바로 나오거나, 에이전트 기록 끝부분에 남는다 (API는 키가 무효라고만 답할 때가 있다)
+function overAgentLimit(e: unknown): boolean {
+  if (/AgentDisabledOverLimit/.test(String(e))) return true
+  try {
+    const fd = fs.openSync(logFile(), 'r')
+    try {
+      const size = fs.fstatSync(fd).size
+      const buf = Buffer.alloc(Math.min(size, 8192))
+      fs.readSync(fd, buf, 0, buf.length, size - buf.length)
+      const tail = buf.toString('utf8')
+      return /AgentDisabledOverLimit/.test(tail.slice(tail.lastIndexOf('Starting playitd')))
+    } finally {
+      fs.closeSync(fd)
+    }
+  } catch {
+    return false
   }
 }
 
@@ -312,7 +360,9 @@ async function openTunnelWith(folderPath: string, port: number, kind: Kind): Pro
     if (t.name.startsWith('cubepanel-') && !inUse.has(localPortOf(t))) await call('/tunnels/delete', { tunnel_id: t.id }, secret).catch(() => {})
   // 막 켠 에이전트가 playit에 버전을 알리기 전에는 AgentVersionTooOld로 거절되므로, 잠깐 기다리며 다시 시도한다
   const createEnd = Date.now() + ADDRESS_TIMEOUT_MS
-  while (!run.tunnels.some(isMine)) {
+  const myPending = (r: RunData): RunData['pending'] => (r.pending ?? []).filter((t) => t.name === name)
+  // 만들어 뒀는데 주소를 못 받은 터널이 있으면 또 만들지 않는다 (같은 터널이 여러 개 쌓인다)
+  while (!run.tunnels.some(isMine) && !myPending(run)?.length) {
     try {
       await call(
         '/tunnels/create',
@@ -342,6 +392,12 @@ async function openTunnelWith(folderPath: string, port: number, kind: Kind): Pro
     run = await call<RunData>('/v1/agents/rundata', {}, secret)
     const t = run.tunnels.find(isMine)
     if (t?.display_address) return t.display_address
+    // 계정 한도(무료는 포트 수가 정해져 있음)를 넘으면 playit이 주소를 영영 안 준다. 기다리지 말고 만든 것을 치우고 알린다
+    const stuck = myPending(run)?.find((x) => /limit/i.test(x.status_msg ?? ''))
+    if (stuck) {
+      for (const x of myPending(run) ?? []) await call('/tunnels/delete', { tunnel_id: x.id }, secret).catch(() => {})
+      throw new Error(LIMIT_MSG)
+    }
     if (Date.now() > end) throw new Error('터널 주소를 받지 못했어요.')
     await sleep(2000)
   }

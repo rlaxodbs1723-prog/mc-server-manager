@@ -15,6 +15,7 @@ const expect = (ok, msg) => {
 }
 function fakeD1() {
   const sqlite = new DatabaseSync(':memory:')
+  sqlite.exec('CREATE TABLE names (name TEXT PRIMARY KEY, owner TEXT NOT NULL, ip TEXT, port INTEGER, bedrock INTEGER, target TEXT, online INTEGER, last_seen INTEGER, created INTEGER)') // 사이트 DB에는 이름 주소 표도 있다 (많이 쓴 서버를 이름 주소로 보여 줄 때 씀)
   return {
     prepare(sql) {
       let params = []

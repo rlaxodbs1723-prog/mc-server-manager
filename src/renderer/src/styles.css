@@ -1278,3 +1278,6 @@ input.pick-box:checked { background: var(--primary); border-color: var(--primary
 .online-head h2 { margin: 0; }
 .player .btn.danger-hover, .player-bulk .btn.danger-hover { color: var(--danger); } /* 차단 버튼은 늘 빨갛게 */
 .wl-open { margin-top: 12px; height: 44px; gap: 8px; } /* 화이트리스트 목록 보기 */
+/* playit 승인 기다리는 중: 주소 줄 안의 작은 글자 버튼 */
+.invite-inline .link-btn { display: inline-block; width: auto; height: auto; white-space: nowrap; border-radius: 6px; background: none; border: 0; padding: 2px 6px; margin-left: 2px; color: var(--primary); font: inherit; font-size: 12px; cursor: pointer; }
+.invite-inline .link-btn:hover { text-decoration: underline; }

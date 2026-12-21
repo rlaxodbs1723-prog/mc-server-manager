@@ -1964,7 +1964,6 @@
  "지금은 월드를 저장하면서 끄는 중이에요. 강제로 끄면 저장하다 멈춰서 월드나 플레이어 파일이 깨질 수 있어요. 큰 월드는 저장에 시간이 걸리니, 가능하면 조금만 더 기다려 주세요.": "The server is saving the world while shutting down. Forcing it to stop can interrupt the save and corrupt the world or player files. Large worlds take time to save, so please wait a little longer if you can.",
  "강제로 끄기": "Force stop",
  "더 기다리기": "Keep waiting",
- "공유기에서 포트가 열려 있는지 확인하는 중이에요 (최대 3분)…": "Checking whether the port is open on your router (up to 3 min)…",
  "Java 설치 후 실행 파일을 찾지 못했어요.": "Could not find the executable after installing Java.",
  "배드락 서버는 Windows에서만 만들 수 있어요.": "Bedrock servers can only be created on Windows.",
  "터널 기능은 아직 Windows에서만 지원해요.": "The tunnel feature is only supported on Windows for now.",
@@ -2449,5 +2448,19 @@
  "중계 서버가 거절했어요 ({0})": "The relay server refused ({0})",
  "중계 서버 연결 시간 초과": "Relay server connection timed out",
  "중계 서버가 연결을 끊었어요": "The relay server closed the connection",
- "[relay] 다시 연결 실패: {0}": "[relay] Reconnect failed: {0}"
+ "[relay] 다시 연결 실패: {0}": "[relay] Reconnect failed: {0}",
+ "[앱] 지금은 CubePanel 중계 주소로 들어올 수 있어요. 브라우저에 뜬 playit 승인을 해 주면 playit 터널로 바꿔서 열어요. (안 해도 돼요)": "[App] Players can join through the CubePanel relay address right now. If you approve playit in the browser that just opened, the server will switch to a playit tunnel. (Optional)",
+ "playit 터널로 바꾸지 못했어요": "Couldn't switch to the playit tunnel",
+ "[앱] playit 터널로 바꿨어요. 접속 주소가 바뀌었어요 (이름 주소는 그대로).": "[App] Switched to the playit tunnel. The join address changed (your name address stays the same).",
+ "[앱] playit 터널 주소로 밖에서 접속되지 않아서 CubePanel 중계로 바꿔요. 접속 주소가 바뀌어요.": "[App] The playit tunnel address can't be reached from outside, so switching to the CubePanel relay. The join address will change.",
+ "playit 터널로 열었는데 밖에서 접속되지 않아요.": "Opened with a playit tunnel, but it can't be reached from outside.",
+ "브라우저에서 playit 승인을 기다리는 중…": "Waiting for playit approval in the browser…",
+ "다시 열기": "Open again",
+ "playit은 무료 터널이에요. 승인하면 이 컴퓨터로 친구가 들어올 수 있는 주소를 만들어요. 3분 안에 승인하지 않으면 CubePanel 중계 주소로 열어요.": "playit is a free tunnel. Once you approve it, it creates an address players can use to join this computer. If you don't approve within 3 minutes, the server opens with a CubePanel relay address.",
+ "[앱] 공유기로 서버를 열지 못했어요. 브라우저에 뜬 playit 승인을 해 주면 playit 터널로 열어요. 3분 안에 승인하지 않으면 CubePanel 중계로 열어요.": "[App] Couldn't open the server through your router. Approve playit in the browser that just opened to open it with a playit tunnel. If you don't approve within 3 minutes, it opens with the CubePanel relay.",
+ "playit 계정에 연결된 컴퓨터가 너무 많아요. playit.gg에서 안 쓰는 에이전트를 지워 주세요.": "Too many computers are linked to your playit account. Remove unused agents on playit.gg.",
+ "[앱] playit 계정에 연결된 컴퓨터가 너무 많아서 CubePanel 중계로 열었어요. playit.gg에서 안 쓰는 에이전트를 지우면 다음부터 playit으로 열어요.": "[App] Too many computers are linked to your playit account, so the server opened with the CubePanel relay. Remove unused agents on playit.gg to use playit next time.",
+ "playit 계정에 터널(포트)이 너무 많아요. playit.gg에서 안 쓰는 터널을 지워 주세요.": "Your playit account has too many tunnels (ports). Remove unused tunnels on playit.gg.",
+ "[앱] playit 계정에 터널이 너무 많아서 CubePanel 중계로 열었어요. playit.gg에서 안 쓰는 터널을 지우면 다음부터 playit으로 열어요.": "[App] Your playit account has too many tunnels, so the server opened with the CubePanel relay. Remove unused tunnels on playit.gg to use playit next time.",
+ "공유기에서 포트가 열려 있는지 확인하는 중이에요…": "Checking whether the port is open on your router…"
 }

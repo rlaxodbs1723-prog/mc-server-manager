@@ -12,7 +12,7 @@ import path from 'path'
 import { domainProblem, refreshDomain, setDomainOffline } from './domain'
 import { originalPort } from './tempport'
 import { track, trackOnce } from './usage'
-import { closeAllTunnels, closeTunnel, linkTunnel, markTunnelUsed, onTunnelHealth, openTunnel, tunnelLinked, wasTunnelUsed } from './tunnel'
+import { closeAllTunnels, closeTunnel, linkTunnel, markPlayitOffered, markTunnelUsed, playitOfferDue, onTunnelHealth, openTunnel, tunnelLinked, wasTunnelUsed } from './tunnel'
 import { closeAllRelays, closeRelay, killLeftoverRelays, markRelayUsed, onRelayHealth, openRelay, relayEnabled, RelayError, wasRelayUsed, lastRelayWay, type RelayKind } from './relay'
 
 const status = new Map<string, InviteStatus>() // 서버 폴더 -> 초대 상태
@@ -172,9 +172,25 @@ async function open(folderPath: string, name: string): Promise<void> {
     // 자동으로 못 열었어도 공유기에서 직접 포트를 열어 둔 사람이면 밖에서 접속된다. 확인되면 그 IP로 연다 (공유기가 두 겹이면 소용없다)
     // 확인은 서버가 켜질 때까지 기다려야 해서, 터널을 연결해 둔 사람은 기다리지 않고 바로 터널로 연다
     // 자체 중계를 켜 둔 사람은 직접 연 포트 확인(서버가 다 켜질 때까지 기다린다)을 기다리지 않고 바로 중계로 연다. 나중에 직접 연 포트가 확인되면 그쪽으로 갈아탄다
+    // 단, playit을 연결해 둔 자바 서버(Geyser 없음)는 playit 먼저 (중계 서버 트래픽 비용을 아낀다). 안 되면 아래 중계로
+    // playit은 한 번만 시도한다 (승인 직후 실패했으면 또 하지 않고, 아래 중계가 안 돼도 다시 하지 않는다)
+    let triedPlayit = false
+    if (!bedrock) {
+      const asked = await askPlayitFirst(folderPath, port, lan, seq, result.message)
+      if (asked === 'open') return
+      triedPlayit = asked === 'failed'
+    }
+    if (openSeq.get(folderPath) !== seq) return
+    if (!triedPlayit && playitFirst(folderPath, port)) {
+      track('net-playit-first')
+      triedPlayit = true
+      if (await openViaTunnel(folderPath, port, lan, result.message, true)) return
+      if (openSeq.get(folderPath) !== seq) return
+      set(folderPath, { state: 'opening', lan })
+    }
     if (relayEnabled() && !bedrock && (await openViaRelay(folderPath, port, lan, seq, result.reason !== 'double-nat'))) return
     if (status.get(folderPath)?.state !== 'opening') return
-    const useTunnelNow = tunnelLinked() && !bedrock // 배드락(새 방식)은 터널로 열 수 없다
+    const useTunnelNow = tunnelLinked() && !bedrock && !triedPlayit // 배드락(새 방식)은 터널로 열 수 없다. 위에서 이미 해 봤으면 또 안 한다
     const manualIp = result.reason === 'double-nat' || useTunnelNow ? null : await manualAddress(folderPath, port, bedrock)
     if (status.get(folderPath)?.state !== 'opening') return
     if (manualIp) {
@@ -188,7 +204,7 @@ async function open(folderPath: string, name: string): Promise<void> {
       return
     }
     // 공유기로 못 열면, playit을 연결해 둔 사람은 터널로 연다
-    if (useTunnelNow) return openViaTunnel(folderPath, port, lan, result.message)
+    if (useTunnelNow) return void (await openViaTunnel(folderPath, port, lan, result.message))
     track(`net-fail-${String(result.reason ?? 'unknown').replace(/[^a-z-]/g, '') || 'unknown'}`) // 공유기로 못 열고 터널도 못 쓴 이유 (double-nat 등)
     return set(folderPath, { state: 'failed', message: result.message, lan, port })
   }
@@ -342,6 +358,64 @@ async function tcpOpenFromOutside(host: string, port: number): Promise<boolean> 
 }
 
 // 바깥 인터넷(mcstatus.io)에서 이 주소의 서버에 접속되는지 묻는다
+// 이 컴퓨터에서 바로 마인크래프트 상태 묻기 (터널·중계 주소 확인용: 바깥 playit·중계 서버를 거쳐 돌아오므로 바깥 접속과 같은 길이다)
+// 바깥 확인 서비스(mcstatus)는 결과를 1분쯤 저장해 둬서, 막 생긴 playit 주소는 한동안 '꺼짐'으로 나온다
+async function directJavaPing(target: string): Promise<boolean> {
+  const net = await import('net')
+  const dns = await import('dns')
+  let host = target
+  let port = 25565
+  const m = /^(.*):(\d+)$/.exec(target)
+  if (m) {
+    host = m[1]
+    port = Number(m[2])
+  } else {
+    const srv = await dns.promises.resolveSrv(`_minecraft._tcp.${host}`).catch(() => [])
+    if (srv[0]) {
+      host = srv[0].name
+      port = srv[0].port
+    }
+  }
+  const varint = (n: number): Buffer => {
+    const out: number[] = []
+    do {
+      let b = n & 127
+      n >>>= 7
+      if (n) b |= 128
+      out.push(b)
+    } while (n)
+    return Buffer.from(out)
+  }
+  const packet = (...parts: Buffer[]): Buffer => {
+    const body = Buffer.concat(parts)
+    return Buffer.concat([varint(body.length), body])
+  }
+  const hs = packet(varint(0), varint(769), varint(Buffer.byteLength(host)), Buffer.from(host), Buffer.from([port >> 8, port & 255]), varint(1))
+  return new Promise<boolean>((resolve) => {
+    const sock = net.connect(port, host, () => sock.write(Buffer.concat([hs, packet(varint(0))])))
+    const finish = (ok: boolean): void => {
+      sock.destroy()
+      resolve(ok)
+    }
+    sock.setTimeout(8000, () => finish(false))
+    // 상태 JSON이 오면 서버까지 닿은 것. 단 playit은 서버가 없는 주소에도 'Offline' 가짜 답을 주므로 그건 안 친다
+    let got = Buffer.alloc(0)
+    sock.on('data', (d: Buffer) => {
+      got = Buffer.concat([got, d])
+      const text = got.toString('utf8')
+      const at = text.indexOf('{')
+      if (at < 0) return
+      try {
+        const j = JSON.parse(text.slice(at)) as { version?: { name?: string } }
+        finish(j.version?.name !== 'Offline')
+      } catch {
+        // 아직 다 안 왔다
+      }
+    })
+    sock.on('error', () => finish(false))
+  })
+}
+
 async function mcstatusOnline(target: string, bedrock: boolean): Promise<boolean> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 20000)
@@ -421,26 +495,79 @@ function startDomainBeat(folderPath: string): void {
 // 공유기로 못 연 원인. 터널을 다시 시도할 때 터널 에러가 겹겹이 붙지 않게 따로 둔다
 const upnpCause = new Map<string, string>()
 
-async function openViaTunnel(folderPath: string, port: number, lan: string[], upnpMessage: string): Promise<void> {
+// soft: 실패해도 '실패' 표시를 하지 않고 false만 돌려준다 (다음 방법으로 넘어갈 때). 열렸거나 그사이 서버가 꺼졌으면 true
+async function openViaTunnel(folderPath: string, port: number, lan: string[], upnpMessage: string, soft = false): Promise<boolean> {
   upnpCause.set(folderPath, upnpMessage)
   set(folderPath, { state: 'opening', lan })
   try {
     const address = await openTunnel(folderPath, port, isBedrockFolder(folderPath) ? 'bedrock' : 'java')
-    if (status.get(folderPath)?.state !== 'opening') return closeTunnel(folderPath) // 그사이 서버가 꺼졌다
+    if (status.get(folderPath)?.state !== 'opening') {
+      closeTunnel(folderPath) // 그사이 서버가 꺼졌다
+      return true
+    }
     set(folderPath, { state: 'open', address, lan, port, tunnel: true })
     track('net-tunnel')
     trackOnce('reach')
     markTunnelUsed(folderPath, true)
+    markRelayUsed(folderPath, false) // 다음에 켤 때 보이스챗을 중계로 미리 열지 않게
     // 이번에 처음 터널로 열었으면 보이스챗 음성은 아직 터널을 안 탄다 (모드가 켤 때 설정을 읽는다)
     if (!isBedrockFolder(folderPath) && voicechatPort(folderPath, port).length && !voiceHostIsTunnel(folderPath))
       appLog(folderPath, '[앱] 보이스챗은 서버를 한 번 껐다 켜면 터널로 이어져요.')
     // 이름 주소가 있으면 터널로 이어 주고, 끝나면 접속 주소를 이름 주소로 보여 준다
     void refreshDomain(folderPath, address).then((host) => setInviteDomain(folderPath, host ?? undefined))
+    if (!isBedrockFolder(folderPath)) void verifyTunnel(folderPath, address, port, lan, openSeq.get(folderPath) ?? 0)
+    return true
   } catch (e) {
     closeTunnel(folderPath)
     track('net-tunnel-fail')
+    if (soft) {
+      console.log(`[tunnel] failed, trying relay: ${(e as Error).message}`)
+      if (/연결된 컴퓨터가 너무 많아요/.test((e as Error).message)) appLog(folderPath, '[앱] playit 계정에 연결된 컴퓨터가 너무 많아서 CubePanel 중계로 열었어요. playit.gg에서 안 쓰는 에이전트를 지우면 다음부터 playit으로 열어요.')
+      if (/터널\(포트\)이 너무 많아요/.test((e as Error).message)) appLog(folderPath, '[앱] playit 계정에 터널이 너무 많아서 CubePanel 중계로 열었어요. playit.gg에서 안 쓰는 터널을 지우면 다음부터 playit으로 열어요.')
+      return false
+    }
     set(folderPath, { state: 'failed', message: `${upnpMessage} (터널: ${(e as Error).message})`, lan, port })
+    return false
   }
+}
+
+// playit으로 연 뒤, 서버가 다 켜지면 밖에서 정말 접속되는지 확인한다 (주소를 받았어도 백신이 playit 프로그램을 막는 등으로 못 들어올 수 있다).
+// 안 되면 자체 중계로 넘긴다. 확인 서비스에 못 닿으면 그대로 둔다
+async function verifyTunnel(folderPath: string, address: string, port: number, lan: string[], seq: number): Promise<void> {
+  const still = (): boolean => {
+    const cur = getInvite(folderPath) as { state: string; tunnel?: boolean; relay?: boolean; address?: string }
+    return openSeq.get(folderPath) === seq && cur.state === 'open' && !!cur.tunnel && !cur.relay && cur.address === address
+  }
+  const deadline = Date.now() + VERIFY_WAIT_MS
+  while (getState(folderPath) !== 'running') {
+    if (!still() || getState(folderPath) === 'stopped' || Date.now() > deadline) return
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+  }
+  // 이 컴퓨터에서 playit 주소로 직접 물어본다 (playit 서버를 거쳐 돌아오는 길). 새 터널은 퍼지는 데 조금 걸려서 몇 번 다시 본다
+  let reachable = false
+  for (let i = 0; i < 4 && !reachable; i++) {
+    if (i) await new Promise((resolve) => setTimeout(resolve, 15_000))
+    if (!still()) return
+    reachable = await directJavaPing(address).catch(() => false)
+  }
+  // 이 컴퓨터에서 주소를 못 찾는 경우(DNS가 SRV를 못 줌 등)도 있어서, 바깥 확인 서비스에도 한 번 묻는다. 서비스에 못 닿으면 그대로 둔다
+  if (!reachable && still()) {
+    try {
+      reachable = await mcstatusOnline(address, false)
+    } catch {
+      return
+    }
+  }
+  if (!still()) return
+  console.log(`[invite] tunnel outside check ${address}: ${reachable ? 'reachable' : 'blocked'}`)
+  track(reachable ? 'net-tunnel-reach' : 'net-tunnel-blocked')
+  if (reachable) return
+  closeTunnel(folderPath)
+  markTunnelUsed(folderPath, false)
+  appLog(folderPath, '[앱] playit 터널 주소로 밖에서 접속되지 않아서 CubePanel 중계로 바꿔요. 접속 주소가 바뀌어요.')
+  set(folderPath, { state: 'opening', lan })
+  if (relayEnabled() && (await openViaRelay(folderPath, port, lan, seq, false))) return
+  if (status.get(folderPath)?.state === 'opening') set(folderPath, { state: 'failed', message: 'playit 터널로 열었는데 밖에서 접속되지 않아요.', lan, port })
 }
 
 // 자체 중계로 연다. 열렸으면 true (서버가 그사이 꺼졌어도 true: 더 할 일이 없다), 못 열었으면 false
@@ -509,11 +636,47 @@ async function openViaRelay(folderPath: string, port: number, lan: string[], seq
   }
 }
 
-// 자체 중계 → 안 되면 playit 터널 → 안 되면 실패 표시
+// playit을 먼저 쓰는 서버: Windows의 자바 서버 중 Geyser(배드락 같이)·보이스챗이 없는 것. 맥·배드락·보이스챗 서버는 늘 자체 중계 먼저 (playit은 UDP가 잘 안 되고 맥에서 안 돈다)
+function playitFits(folderPath: string, port: number): boolean {
+  return process.platform === 'win32' && !isBedrockFolder(folderPath) && !crossplayOn(folderPath) && voicechatPort(folderPath, port).length === 0
+}
+const playitFirst = (folderPath: string, port: number): boolean => tunnelLinked() && playitFits(folderPath, port)
+
+// 공유기로 못 연 사람 중 playit을 아직 연결 안 한 사람에게, 주소를 주기 전에 먼저 브라우저로 playit 승인을 권한다 (중계 서버 트래픽 비용을 아끼려고).
+// 화면에는 "playit 승인 기다리는 중"이 뜬다. 승인하면 playit 터널, 3분이 지나면 CubePanel 중계로 연다. 7일에 한 번만 권한다
+const OFFER_WAIT_MS = 3 * 60 * 1000
+// 'skip': 권하지 않았거나 승인 안 함 · 'open': 열렸거나 그사이 서버가 꺼짐 · 'failed': 승인했는데 playit으로 못 엶
+async function askPlayitFirst(folderPath: string, port: number, lan: string[], seq: number, cause: string): Promise<'skip' | 'open' | 'failed'> {
+  if (!playitOfferDue() || !playitFits(folderPath, port)) return 'skip'
+  markPlayitOffered()
+  track('net-playit-offer')
+  set(folderPath, { state: 'opening', lan, playitWait: true })
+  appLog(folderPath, '[앱] 공유기로 서버를 열지 못했어요. 브라우저에 뜬 playit 승인을 해 주면 playit 터널로 열어요. 3분 안에 승인하지 않으면 CubePanel 중계로 열어요.')
+  const linked = linkTunnel(OFFER_WAIT_MS).then(
+    () => 'ok' as const,
+    () => 'no' as const
+  )
+  const r = await linked
+  track(r === 'ok' ? 'net-playit-offer-yes' : 'net-playit-offer-no')
+  if (openSeq.get(folderPath) !== seq || status.get(folderPath)?.state !== 'opening') return 'open' // 그사이 서버가 꺼졌다
+  set(folderPath, { state: 'opening', lan })
+  if (r !== 'ok') return 'skip'
+  return (await openViaTunnel(folderPath, port, lan, cause, true)) ? 'open' : 'failed'
+}
+
+// playit을 연결해 둔 자바 서버는 playit 터널 먼저 (중계 서버 트래픽 비용을 아낀다) → 안 되면 자체 중계 → 안 되면 실패 표시
+// playit을 연결 안 한 사람·배드락 서버·Geyser 서버는 자체 중계 먼저 (playit은 승인이 필요하고 배드락 UDP가 잘 안 됨)
 async function fallback(folderPath: string, port: number, lan: string[], message: string, seq: number): Promise<void> {
   set(folderPath, { state: 'opening', lan })
+  if (playitFirst(folderPath, port)) {
+    track('net-playit-first')
+    if (await openViaTunnel(folderPath, port, lan, message, true)) return
+    if (relayEnabled() && openSeq.get(folderPath) === seq && (await openViaRelay(folderPath, port, lan, seq))) return
+    if (status.get(folderPath)?.state === 'opening') set(folderPath, { state: 'failed', message, lan, port })
+    return
+  }
   if (relayEnabled() && (await openViaRelay(folderPath, port, lan, seq))) return
-  if (tunnelLinked()) return openViaTunnel(folderPath, port, lan, message)
+  if (tunnelLinked()) return void (await openViaTunnel(folderPath, port, lan, message))
   if (status.get(folderPath)?.state === 'opening') set(folderPath, { state: 'failed', message, lan, port })
 }
 
