@@ -77,7 +77,7 @@ async function relayUsage() {
   const safe = (sql) => d1(sql).catch((e) => (/no such table/i.test(String(e?.message)) ? [] : Promise.reject(e)))
   const [days, top, leases] = await Promise.all([
     safe(`SELECT day, SUM(up) AS up, SUM(down) AS down, COUNT(*) AS owners FROM relay_usage WHERE day >= '${since}' GROUP BY day ORDER BY day`),
-    safe(`SELECT owner, (SELECT coalesce((SELECT n.name || '.cubepanel.kr' FROM names n WHERE n.port = l.port AND n.target = 'relay.cubepanel.kr' ORDER BY n.last_seen DESC LIMIT 1), 'relay.cubepanel.kr:' || l.port) FROM relay_leases l WHERE l.owner = relay_usage.owner ORDER BY kind = 'java' DESC, port LIMIT 1) AS addr, SUM(up) + SUM(down) AS bytes FROM relay_usage WHERE day >= '${since}' GROUP BY owner ORDER BY bytes DESC LIMIT 30`),
+    safe(`SELECT t.owner, (SELECT coalesce((SELECT n.name || '.cubepanel.kr' FROM names n WHERE n.port = l.port AND n.target = 'relay.cubepanel.kr' ORDER BY n.last_seen DESC LIMIT 1), 'relay.cubepanel.kr:' || l.port) FROM relay_leases l WHERE l.owner = t.owner ORDER BY kind = 'java' DESC, port LIMIT 1) AS addr, t.bytes FROM (SELECT owner, SUM(up) + SUM(down) AS bytes FROM relay_usage WHERE day >= '${since}' GROUP BY owner ORDER BY bytes DESC LIMIT 30) t ORDER BY t.bytes DESC`),
     safe('SELECT COUNT(DISTINCT owner) AS owners, COUNT(*) AS ports FROM relay_leases')
   ])
   return { days, top, leases: leases[0] ?? { owners: 0, ports: 0 } }

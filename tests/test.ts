@@ -595,6 +595,24 @@ async function domainChecks(): Promise<void> {
     const res = await handleDomain(new Request('https://x/api/domain', { method: 'POST', headers: { 'cf-connecting-ip': ip }, body: JSON.stringify(body) }), env, cf.fetch)
     return { status: res.status, body: (await res.json()) as { ok?: boolean; error?: string; host?: string } }
   }
+  await check('이름 주소: D1이 막혀도 DNS 기록이 있는 이름은 주인만 계속 쓰고, 없는 이름은 막는다', async () => {
+    const cf = fakeCloudflare()
+    expect((await call(cf, { action: 'claim', name: 'downsrv', key: K1 })).body.ok, '먼저 만들기')
+    const broken = { prepare: () => ({ all: async () => { throw new Error('D1 limit') }, bind() { return this }, first: async () => { throw new Error('D1 limit') }, run: async () => { throw new Error('D1 limit') } }) }
+    const envDown = { ...env, DB: broken }
+    const callDown = async (body: object) => {
+      const res = await handleDomain(new Request('https://x/api/domain', { method: 'POST', headers: { 'cf-connecting-ip': '1.2.3.4' }, body: JSON.stringify(body) }), envDown, cf.fetch)
+      return { status: res.status, body: (await res.json()) as { ok?: boolean; error?: string } }
+    }
+    const own = await callDown({ action: 'claim', name: 'downsrv', key: K1 })
+    expect(own.body.ok, '주인은 계속: ' + JSON.stringify(own))
+    const other = await callDown({ action: 'claim', name: 'downsrv', key: K2 })
+    expect(other.status === 403 || other.status === 409, '남은 거절: ' + JSON.stringify(other))
+    const fresh = await callDown({ action: 'claim', name: 'brandnew', key: K2 })
+    expect(fresh.status === 503 && fresh.body.error === 'busy', '새 이름은 막음: ' + JSON.stringify(fresh))
+    const chk = await callDown({ action: 'check', name: 'brandnew', key: K2 })
+    expect(chk.status === 503, '확인도 막음')
+  })
   await check('이름 주소: 만들기·포트 바꾸기(SRV)·같은 값이면 쓰지 않기·없애기', async () => {
     const cf = fakeCloudflare()
     const a = await call(cf, { action: 'claim', name: 'myserver', key: K1 })

@@ -92,7 +92,9 @@ export function d1Store(db) {
   const init = () =>
     (ready ??= db
       .prepare('CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY, owner TEXT NOT NULL, ip TEXT, port INTEGER, bedrock INTEGER, target TEXT, online INTEGER, last_seen INTEGER, created INTEGER)')
-      .run())
+      .run()
+      // 찾는 칸마다 색인: 없으면 매번 표 전체를 읽어서 D1 무료 읽기 한도(하루 500만 줄)를 넘긴다
+      .then(() => Promise.all(['CREATE INDEX IF NOT EXISTS names_ip ON names (ip)', 'CREATE INDEX IF NOT EXISTS names_port ON names (port)', 'CREATE INDEX IF NOT EXISTS names_seen ON names (online, last_seen)'].map((q) => db.prepare(q).run()))))
   const toRow = (r) => r && { name: r.name, owner: r.owner, ip: r.ip ?? '', port: r.port ?? DEFAULT_PORT, bedrock: !!r.bedrock, target: r.target ?? '', online: !!r.online, lastSeen: r.last_seen ?? 0, created: r.created ?? 0 }
   return {
     none: false,
@@ -144,7 +146,19 @@ export function d1Store(db) {
   }
 }
 
-export async function handleDomain(req, env, doFetch = fetch, now = Date.now(), store = env.DB ? d1Store(env.DB) : nullStore) {
+// D1이 막혔으면(무료 읽기 한도 초과 등) DNS 메모로만 주인을 가린다. 이미 DNS 기록이 있는 이름만 계속 쓰게 한다
+export async function pickStore(db) {
+  if (!db) return nullStore
+  try {
+    await db.prepare('SELECT name FROM names LIMIT 1').all()
+    return d1Store(db)
+  } catch {
+    return { ...nullStore, degraded: true }
+  }
+}
+
+export async function handleDomain(req, env, doFetch = fetch, now = Date.now(), store) {
+  store ??= await pickStore(env.DB)
   if (req.method !== 'POST') return json({ error: 'method' }, 405)
   const token = env.CF_DNS_TOKEN
   const zone = env.CF_ZONE_ID
@@ -286,11 +300,14 @@ export async function handleDomain(req, env, doFetch = fetch, now = Date.now(), 
     // 쓸 수 있는 이름인지만 알려 준다 (서버를 만들기 전에 미리 보여 주려고). 아무것도 쓰지 않는다
     // 이름이 비어 있어도 DNS 기록을 만들 자리가 없으면 full로 알린다 (확인에서는 "사용 가능"인데 만들 때 거절되는 일이 없게)
     if (action === 'check') {
+      if (store.degraded && !have.length) return json({ error: 'busy' }, 503)
       const free = !row && have.length === 0
       if (free && isBlocked(name)) return json({ error: 'reserved' }, 400)
       return json({ ok: true, free, ...(free && !(await hasRoom(1)) && { full: true }) })
     }
 
+    // D1이 막혀 예약을 못 보면, DNS 기록이 없는 이름은 남의 예약일 수 있어서 아무것도 하지 않는다
+    if (store.degraded && !have.length) return json({ error: 'busy' }, 503)
     // 이 이름의 주인: D1의 예약, 없으면 DNS 기록의 메모(예전 방식). 우리가 만들지 않은 기록이 있으면 남의 이름이다
     let owner = row?.owner ?? null
     if (!owner && have.length) {

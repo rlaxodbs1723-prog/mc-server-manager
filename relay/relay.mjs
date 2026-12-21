@@ -21,12 +21,17 @@ export function d1RelayStore(db) {
     (ready ??= db.batch
       ? db.batch([
           db.prepare('CREATE TABLE IF NOT EXISTS relay_leases (owner TEXT NOT NULL, kind TEXT NOT NULL, port INTEGER NOT NULL UNIQUE, ip TEXT, created INTEGER, last_seen INTEGER, PRIMARY KEY (owner, kind))'),
-          db.prepare('CREATE TABLE IF NOT EXISTS relay_usage (day TEXT NOT NULL, owner TEXT NOT NULL, up INTEGER NOT NULL DEFAULT 0, down INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, owner))')
+          db.prepare('CREATE TABLE IF NOT EXISTS relay_usage (day TEXT NOT NULL, owner TEXT NOT NULL, up INTEGER NOT NULL DEFAULT 0, down INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, owner))'),
+          db.prepare('CREATE INDEX IF NOT EXISTS relay_leases_seen ON relay_leases (last_seen)'),
+          db.prepare('CREATE INDEX IF NOT EXISTS relay_leases_ip ON relay_leases (ip)')
         ])
       : Promise.all([
           db.prepare('CREATE TABLE IF NOT EXISTS relay_leases (owner TEXT NOT NULL, kind TEXT NOT NULL, port INTEGER NOT NULL UNIQUE, ip TEXT, created INTEGER, last_seen INTEGER, PRIMARY KEY (owner, kind))').run(),
           db.prepare('CREATE TABLE IF NOT EXISTS relay_usage (day TEXT NOT NULL, owner TEXT NOT NULL, up INTEGER NOT NULL DEFAULT 0, down INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, owner))').run()
-        ]))
+        ]).then(() => Promise.all([
+          db.prepare('CREATE INDEX IF NOT EXISTS relay_leases_seen ON relay_leases (last_seen)').run(),
+          db.prepare('CREATE INDEX IF NOT EXISTS relay_leases_ip ON relay_leases (ip)').run()
+        ])))
   return {
     async leasesOf(owner) {
       await init()
@@ -75,7 +80,7 @@ export function d1RelayStore(db) {
     async usageSummary(sinceDay) {
       await init()
       const days = (await db.prepare('SELECT day, SUM(up) AS up, SUM(down) AS down, COUNT(*) AS owners FROM relay_usage WHERE day >= ? GROUP BY day ORDER BY day').bind(sinceDay).all()).results ?? []
-      const top = (await db.prepare("SELECT owner, (SELECT coalesce((SELECT n.name || '.cubepanel.kr' FROM names n WHERE n.port = l.port AND n.target = 'relay.cubepanel.kr' ORDER BY n.last_seen DESC LIMIT 1), 'relay.cubepanel.kr:' || l.port) FROM relay_leases l WHERE l.owner = relay_usage.owner ORDER BY kind = 'java' DESC, port LIMIT 1) AS addr, SUM(up) + SUM(down) AS bytes FROM relay_usage WHERE day >= ? GROUP BY owner ORDER BY bytes DESC LIMIT 30").bind(sinceDay).all()).results ?? []
+      const top = (await db.prepare("SELECT t.owner, (SELECT coalesce((SELECT n.name || '.cubepanel.kr' FROM names n WHERE n.port = l.port AND n.target = 'relay.cubepanel.kr' ORDER BY n.last_seen DESC LIMIT 1), 'relay.cubepanel.kr:' || l.port) FROM relay_leases l WHERE l.owner = t.owner ORDER BY kind = 'java' DESC, port LIMIT 1) AS addr, t.bytes FROM (SELECT owner, SUM(up) + SUM(down) AS bytes FROM relay_usage WHERE day >= ? GROUP BY owner ORDER BY bytes DESC LIMIT 30) t ORDER BY t.bytes DESC").bind(sinceDay).all()).results ?? []
       const leases = (await db.prepare('SELECT COUNT(DISTINCT owner) AS owners, COUNT(*) AS ports FROM relay_leases').first()) ?? { owners: 0, ports: 0 }
       return { days, top, leases }
     }

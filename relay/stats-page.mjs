@@ -384,5 +384,5 @@ document.addEventListener('mousemove', (e) => {
   tip.style.top = e.clientY + 12 + 'px'
 })
 load()
-setInterval(load, 5 * 60_000) // 5분마다 저절로
+setInterval(() => document.visibilityState === 'visible' && load(), 10 * 60_000) // 보고 있을 때만 10분마다 (D1 읽기 한도 아끼기)
 </script></body></html>`
