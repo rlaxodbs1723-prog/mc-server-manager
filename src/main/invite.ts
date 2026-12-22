@@ -64,16 +64,20 @@ function relayLocals(folderPath: string, port: number): Partial<Record<RelayKind
   if (crossplayOn(folderPath)) out.geyser = crossplayPort(folderPath)
   return out
 }
+const VOICE_HOST_RE = /^[ \t]*voice_host[ \t]*=([^\r\n]*)/m
 function setVoiceHost(folderPath: string, host: string | null): void {
   for (const rel of VOICE_FILES) {
     const file = path.join(folderPath, rel)
     if (!fs.existsSync(file)) continue
-    const text = fs.readFileSync(file, 'utf8')
-    const cur = /^\s*voice_host\s*=(.*)$/m.exec(text)?.[1].trim() ?? ''
-    if (host == null && !isTunnelHost(cur)) return
-    if (cur === (host ?? '')) return
+    const raw = fs.readFileSync(file, 'utf8')
+    // 예전 버전이 CRLF 파일에서 줄바꿈을 지워 voice_host가 주석 줄 끝에 붙은 것(…doing\rvoice_host=)을 다시 떼어 낸다 (주석으로 읽혀서 음성 주소가 안 먹었다)
+    const text = raw.replace(/\r(?!\n)(?=[ \t]*voice_host[ \t]*=)/g, '\n')
+    const cur = VOICE_HOST_RE.exec(text)?.[1].trim() ?? ''
+    if (host == null && !isTunnelHost(cur)) return text !== raw ? fs.writeFileSync(file, text) : undefined
+    if (cur === (host ?? '') && text === raw) return
     const line = `voice_host=${host ?? ''}`
-    fs.writeFileSync(file, /^\s*voice_host\s*=.*$/m.test(text) ? text.replace(/^\s*voice_host\s*=.*$/m, line) : `${text.replace(/\s*$/, '')}\n${line}\n`)
+    // [ \t]만 쓴다: \s는 줄바꿈까지 먹어서 CRLF 파일에서 앞 줄과 붙어 버렸다
+    fs.writeFileSync(file, VOICE_HOST_RE.test(text) ? text.replace(VOICE_HOST_RE, line) : `${text.replace(/\s*$/, '')}\n${line}\n`)
     return
   }
   // 보이스챗 모드를 넣고 처음 켜는 서버: 설정 파일이 아직 없다. 주소만 적은 파일을 만들어 두면 모드가 나머지 기본값을 채운다
@@ -87,10 +91,22 @@ function setVoiceHost(folderPath: string, host: string | null): void {
     return
   }
 }
+// 음성 주소가 자체 중계면, 게임을 다른 길(공유기·playit)로 열어도 중계는 끄지 않는다 (모드가 켤 때 읽은 음성 주소가 그대로라서)
+function closeRelayUnlessVoice(folderPath: string): void {
+  for (const rel of VOICE_FILES) {
+    try {
+      const m = VOICE_HOST_RE.exec(fs.readFileSync(path.join(folderPath, rel), 'utf8'))
+      if (m && /^relay\.cubepanel\.kr(:\d+)?$/i.test(m[1].trim())) return
+    } catch {
+      // 파일 없음
+    }
+  }
+  closeRelay(folderPath)
+}
 function voiceHostIsTunnel(folderPath: string): boolean {
   for (const rel of VOICE_FILES) {
     try {
-      const m = /^\s*voice_host\s*=(.*)$/m.exec(fs.readFileSync(path.join(folderPath, rel), 'utf8'))
+      const m = VOICE_HOST_RE.exec(fs.readFileSync(path.join(folderPath, rel), 'utf8').replace(/\r(?!\n)(?=[ \t]*voice_host[ \t]*=)/g, '\n'))
       if (m) return isTunnelHost(m[1].trim())
     } catch {
       // 파일 없음
@@ -102,8 +118,11 @@ export async function prepareVoiceTunnel(folderPath: string): Promise<void> {
   try {
     // 지난번에 자체 중계로 열었던 서버: 보이스챗 포트도 중계로 미리 열고 음성 주소를 맞춘다 (자바·Geyser 포트도 같이 열려서 서버가 켜질 때 그대로 이어 쓴다)
     // Geyser도 같은 까닭으로 배드락 친구에게 알릴 주소(중계 주소)를 켜기 전에 정한다
-    if (!isBedrockFolder(folderPath) && relayEnabled() && wasRelayUsed(folderPath)) {
-      const locals = relayLocals(folderPath, serverPort(folderPath))
+    // playit으로 열 보이스챗 서버도 음성 포트만 중계로 연다 (playit UDP로는 음성이 안 붙는다)
+    const voiceOnly = !isBedrockFolder(folderPath) && relayEnabled() && !wasRelayUsed(folderPath) && tunnelLinked() && playitFits(folderPath, 0)
+    if (!isBedrockFolder(folderPath) && relayEnabled() && (wasRelayUsed(folderPath) || voiceOnly)) {
+      const all = relayLocals(folderPath, serverPort(folderPath))
+      const locals: Partial<Record<RelayKind, number>> = voiceOnly ? (all.voice ? { voice: all.voice } : {}) : all
       if (locals.voice || locals.geyser) {
         const r = await Promise.race([openRelay(folderPath, locals).catch(() => null), new Promise<null>((res) => setTimeout(() => res(null), 20_000))])
         if (locals.geyser) setGeyserAdvertise(folderPath, r?.ports.geyser ? `${r.host}:${r.ports.geyser}` : null)
@@ -198,7 +217,7 @@ async function open(folderPath: string, name: string): Promise<void> {
       trackOnce('reach')
       markTunnelUsed(folderPath, false)
       markRelayUsed(folderPath, false)
-      closeRelay(folderPath)
+      closeRelayUnlessVoice(folderPath)
       set(folderPath, { state: 'open', address: withPort(manualIp, port, bedrock), lan, port })
       void refreshDomain(folderPath).then((host) => setInviteDomain(folderPath, host ? domainAddress(host, port, bedrock) : undefined))
       return
@@ -250,7 +269,7 @@ async function open(folderPath: string, name: string): Promise<void> {
   }
   markTunnelUsed(folderPath, false)
   markRelayUsed(folderPath, false)
-  closeRelay(folderPath) // 지난번에 미리 열어 둔 중계는 이번엔 필요 없다 (공유기가 열어 줬다)
+  closeRelayUnlessVoice(folderPath) // 지난번에 미리 열어 둔 중계는 이번엔 필요 없다 (공유기가 열어 줬다). 음성만은 켤 때 정한 대로 중계로 둔다
   void dropRelayAdvertise(folderPath)
   // 공유기가 포트를 열어 줬다고 해도 윈도우 방화벽이나 통신사가 막으면 밖에서 못 들어온다. 서버가 다 켜지면 바깥에서 한 번 확인한다 (그동안 "확인 중" 표시)
   track('net-upnp') // 공유기가 자동으로 포트를 열어 줬다 (밖에서 정말 되는지는 아래 확인에서 net-reach / net-blocked)
@@ -636,9 +655,10 @@ async function openViaRelay(folderPath: string, port: number, lan: string[], seq
   }
 }
 
-// playit을 먼저 쓰는 서버: Windows의 자바 서버 중 Geyser(배드락 같이)·보이스챗이 없는 것. 맥·배드락·보이스챗 서버는 늘 자체 중계 먼저 (playit은 UDP가 잘 안 되고 맥에서 안 돈다)
-function playitFits(folderPath: string, port: number): boolean {
-  return process.platform === 'win32' && !isBedrockFolder(folderPath) && !crossplayOn(folderPath) && voicechatPort(folderPath, port).length === 0
+// playit을 먼저 쓰는 서버: Windows의 자바 서버 중 Geyser(배드락 같이)가 없는 것. 맥·배드락·Geyser 서버는 늘 자체 중계 먼저 (playit은 맥에서 안 돈다)
+// 보이스챗 서버는 게임만 playit, 음성(UDP)은 자체 중계 (prepareVoiceTunnel). 2026-12-22 시험: playit UDP 터널로 voice_host를 맞추면 서버 PC에서 음성이 안 붙었다
+function playitFits(folderPath: string, _port: number): boolean {
+  return process.platform === 'win32' && !isBedrockFolder(folderPath) && !crossplayOn(folderPath)
 }
 const playitFirst = (folderPath: string, port: number): boolean => tunnelLinked() && playitFits(folderPath, port)
 
@@ -816,6 +836,8 @@ export function initInvite(send: (e: ServerEvent) => void): void {
       void openViaTunnel(f, cur.port, cur.lan, '자체 중계가 끊겼어요')
       return
     }
+    // 게임은 다른 길(playit·공유기)로 열고 음성만 중계로 연 서버: 게임 접속은 그대로다
+    if (cur.state === 'open' && !cur.relay) return appLog(f, '[앱] 보이스챗 음성 중계가 끊겼어요. 다시 연결하는 중이에요… (게임 접속은 그대로예요)')
     appLog(f, '[앱] 자체 중계 연결이 끊겼어요. 접속해 있던 친구들이 나가질 수 있어요. 다시 연결하는 중이에요…')
     notify('중계 연결이 끊겼어요', '친구들이 나가질 수 있어요. 다시 연결을 시도하고 있어요.')
   })
