@@ -48,7 +48,9 @@
   header.top nav { margin-left: auto; display: flex; gap: 20px; font-size: 14px; }
   header.top nav a { text-decoration: none; color: var(--text-2); }
   header.top nav a:hover { color: var(--text); }
-  @media (max-width: 560px) { header.top nav { display: none; } header.top .langs { margin-left: auto; } }
+  @media (max-width: 560px) { header.top nav { display: none; } header.top a.donate { margin-left: auto; } }
+  a.donate { flex: none; text-decoration: none; font-size: 13px; font-weight: 700; color: var(--text-2); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 5px 11px; white-space: nowrap; }
+  a.donate:hover { color: var(--text); background: var(--surface-2); }
   header.top .langs { display: flex; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
   header.top .langs button { font: inherit; font-size: 12px; background: none; border: 0; color: var(--text-3); padding: 4px 8px; border-radius: 6px; cursor: pointer; }
   header.top .langs button.on { background: var(--surface-2); color: var(--text); }
@@ -147,6 +149,7 @@
       <a href="#install" data-i18n="nav2">설치 방법</a>
       <a href="#faq" data-i18n="nav3">자주 묻는 질문</a>
     </nav>
+    <a class="donate" href="https://toon.at/donate/cubepanel" target="_blank" rel="noopener" data-goatcounter-click="donate-top" data-goatcounter-title="후원하기 (상단)"><span data-i18n="don">후원하기</span></a>
     <div class="langs" id="langs"><button data-l="ko">한국어</button><button data-l="en">EN</button><button data-l="zh">中文</button></div>
   </div>
 </header>
@@ -230,7 +233,7 @@
 
 <footer>
   <div class="wrap">
-    <span>MC CubePanel · <a href="https://github.com/rlaxodbs1723-prog/mc-server-manager">GitHub</a> · <a href="/privacy" data-i18n="priv">개인정보 처리방침</a></span>
+    <span>MC CubePanel · <a href="https://github.com/rlaxodbs1723-prog/mc-server-manager">GitHub</a> · <a href="/privacy" data-i18n="priv">개인정보 처리방침</a> · <a href="https://toon.at/donate/cubepanel" target="_blank" rel="noopener">후원하기</a></span>
     <span data-i18n="foot">마인크래프트 공식 제품이 아니에요. Mojang·Microsoft와 관련이 없어요.</span>
   </div>
 </footer>
@@ -239,7 +242,7 @@
   // 언어: 한국어는 HTML 그대로, 영어·중국어는 아래 표로 바꾼다. 처음에는 브라우저 언어를 따른다
   const T = {
     en: {
-      nav1: 'Features', nav2: 'Install', nav3: 'FAQ',
+      don: 'Donate', nav1: 'Features', nav2: 'Install', nav3: 'FAQ',
       h1: 'A <em>Minecraft server</em> for your players,<br />in just a few clicks',
       lead: 'No commands or config files needed. Create servers, install mods and modpacks, back up, and find crash causes, all in one app.',
       dl: 'Free download', meta: 'Windows 10 · 11 (64-bit) · macOS (Apple silicon) · Free', dlMac: 'Free download for Mac', mac: 'macOS (Apple silicon)',
@@ -269,7 +272,7 @@
       soon: 'Coming soon', version: 'Version', bits: '(64-bit)', changes: 'What’s new'
     },
     zh: {
-      nav1: '功能', nav2: '安装方法', nav3: '常见问题',
+      don: '赞助', nav1: '功能', nav2: '安装方法', nav3: '常见问题',
       h1: '和玩家们一起玩的<em>Minecraft 服务器</em>，<br />点几下就搞定',
       lead: '不懂命令和配置文件也没关系。从创建服务器到安装模组和整合包、备份、查找崩溃原因，一个应用全搞定。',
       dl: '免费下载', meta: 'Windows 10 · 11（64 位）· macOS（Apple 芯片）· 免费', dlMac: 'Mac 免费下载', mac: 'macOS（Apple 芯片）',
