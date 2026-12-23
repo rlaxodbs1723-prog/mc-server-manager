@@ -4,6 +4,7 @@ import type { Account } from '../../shared-types'
 import DiscordLogo from './DiscordLogo'
 import { Confirm, Loading, Modal, useToast } from './ui'
 import { cleanError } from './util'
+import DonateButton from './DonateButton'
 
 // 로그인한 계정 (로그인·로그아웃하면 바로 바뀐다). undefined = 아직 모름
 export function useAccount(): Account | null | undefined {
@@ -161,7 +162,8 @@ export function ProfileBox() {
   if (account === undefined) return null
   return (
     <div className="profile-box">
-      {account ? (
+      <div className="profile-row">
+        {account ? (
         <button className="profile" onClick={() => setMenu(!menu)} onMouseDown={(e) => e.stopPropagation()}>
           {account.avatar && !noPic ? (
             <img className="profile-avatar" src={account.avatar} alt="" referrerPolicy="no-referrer" onError={() => setNoPic(true)} />
@@ -184,6 +186,8 @@ export function ProfileBox() {
           </span>
         </button>
       )}
+        <DonateButton />
+      </div>
       {menu && account && (
         <div className="profile-menu" onMouseDown={(e) => e.stopPropagation()}>
           <button disabled={busy} onClick={() => void run(() => window.api.logout(), '로그아웃했어요')}>

@@ -1281,3 +1281,13 @@ input.pick-box:checked { background: var(--primary); border-color: var(--primary
 /* playit 승인 기다리는 중: 주소 줄 안의 작은 글자 버튼 */
 .invite-inline .link-btn { display: inline-block; width: auto; height: auto; white-space: nowrap; border-radius: 6px; background: none; border: 0; padding: 2px 6px; margin-left: 2px; color: var(--primary); font: inherit; font-size: 12px; cursor: pointer; }
 .invite-inline .link-btn:hover { text-decoration: underline; }
+
+/* 후원하기 창: 카카오페이 송금 QR */
+.profile-row { display: flex; align-items: center; gap: 6px; }
+.profile-row .profile { flex: 1; min-width: 0; }
+.donate-btn { flex: none; height: 30px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: transparent; color: var(--text-2); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.donate-btn:hover { background: var(--surface-2); color: var(--text); }
+.donate-modal { text-align: center; }
+.donate-modal p { color: var(--text-2); font-size: 13px; line-height: 1.5; margin: 6px 0 14px; }
+.donate-modal img { width: 200px; height: 200px; border-radius: 8px; background: #fff; }
+.donate-modal .actions { justify-content: center; }

@@ -2463,5 +2463,10 @@
  "playit 계정에 터널(포트)이 너무 많아요. playit.gg에서 안 쓰는 터널을 지워 주세요.": "Your playit account has too many tunnels (ports). Remove unused tunnels on playit.gg.",
  "[앱] playit 계정에 터널이 너무 많아서 CubePanel 중계로 열었어요. playit.gg에서 안 쓰는 터널을 지우면 다음부터 playit으로 열어요.": "[App] Your playit account has too many tunnels, so the server opened with the CubePanel relay. Remove unused tunnels on playit.gg to use playit next time.",
  "공유기에서 포트가 열려 있는지 확인하는 중이에요…": "Checking whether the port is open on your router…",
-  "[앱] 보이스챗 음성 중계가 끊겼어요. 다시 연결하는 중이에요… (게임 접속은 그대로예요)": "[App] The voice chat relay disconnected. Reconnecting… (game connections are not affected)"
+ "[앱] 보이스챗 음성 중계가 끊겼어요. 다시 연결하는 중이에요… (게임 접속은 그대로예요)": "[App] The voice chat relay disconnected. Reconnecting… (game connections are not affected)",
+ "후원하기": "Donate",
+ "카카오페이로 개발자를 후원해요": "Support the developer with KakaoPay",
+ "CubePanel 후원하기": "Support CubePanel",
+ "휴대폰 카메라로 찍으면 카카오페이 송금 화면이 열려요. 후원은 앱 유지비에 큰 보탬이 돼요.": "Scan with your phone camera to open KakaoPay (Korea only). Your support really helps keep the app running.",
+ "카카오페이 송금 QR": "KakaoPay transfer QR"
 }
