@@ -48,7 +48,19 @@
   header.top nav { margin-left: auto; display: flex; gap: 20px; font-size: 14px; }
   header.top nav a { text-decoration: none; color: var(--text-2); }
   header.top nav a:hover { color: var(--text); }
-  @media (max-width: 560px) { header.top nav { display: none; } header.top .langs { margin-left: auto; } }
+  @media (max-width: 560px) { header.top nav { display: none; } header.top a.donate { margin-left: auto; } }
+  a.donate { flex: none; text-decoration: none; font-size: 13px; font-weight: 600; color: var(--text-2); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 5px 11px; white-space: nowrap; cursor: pointer; }
+  a.donate:hover { color: var(--text); background: var(--surface-2); }
+  #donate-box { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.6); opacity: 0; visibility: hidden; transition: opacity .2s ease, visibility 0s linear .2s; }
+  #donate-box.on { opacity: 1; visibility: visible; transition: opacity .2s ease; }
+  #donate-box > div { transform: translateY(12px) scale(.96); transition: transform .25s cubic-bezier(.2,.8,.2,1); }
+  #donate-box.on > div { transform: none; }
+  @media (prefers-reduced-motion: reduce) { #donate-box, #donate-box > div { transition: none; } }
+  #donate-box > div { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 24px; width: 300px; text-align: center; color: var(--text); }
+  #donate-box b { display: block; font-size: 17px; margin-bottom: 6px; }
+  #donate-box p { margin: 0 0 14px; font-size: 13px; color: var(--text-2); line-height: 1.5; }
+  #donate-box img { width: 200px; height: 200px; border-radius: 8px; background: #fff; }
+  #donate-box button { margin-top: 14px; font: inherit; font-size: 13px; color: var(--text-2); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 16px; cursor: pointer; }
   header.top .langs { display: flex; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
   header.top .langs button { font: inherit; font-size: 12px; background: none; border: 0; color: var(--text-3); padding: 4px 8px; border-radius: 6px; cursor: pointer; }
   header.top .langs button.on { background: var(--surface-2); color: var(--text); }
@@ -147,6 +159,7 @@
       <a href="#install" data-i18n="nav2">설치 방법</a>
       <a href="#faq" data-i18n="nav3">자주 묻는 질문</a>
     </nav>
+    <a class="donate" href="https://qr.kakaopay.com/FZ6MALNF0" target="_blank" rel="noopener" id="donate" data-goatcounter-click="donate-top" data-goatcounter-title="후원하기 (상단)" data-i18n="don">후원하기</a>
     <div class="langs" id="langs"><button data-l="ko">한국어</button><button data-l="en">EN</button><button data-l="zh">中文</button></div>
   </div>
 </header>
@@ -234,12 +247,30 @@
     <span data-i18n="foot">마인크래프트 공식 제품이 아니에요. Mojang·Microsoft와 관련이 없어요.</span>
   </div>
 </footer>
+<div id="donate-box"><div>
+  <b data-i18n="dT">CubePanel 후원하기</b>
+  <p data-i18n="dS">휴대폰 카메라로 찍으면 카카오페이 송금 화면이 열려요. 후원은 앱 유지비에 큰 보탬이 돼요.</p>
+  <img src="donate-qr.svg" alt="카카오페이 송금 QR" />
+  <br><button type="button" id="donate-x" data-i18n="dX">닫기</button>
+</div></div>
+<script>
+  // PC는 QR 창을 띄우고, 휴대폰은 카카오페이 송금 링크로 바로 간다
+  (() => {
+    const box = document.getElementById('donate-box');
+    document.getElementById('donate').addEventListener('click', (e) => {
+      if (matchMedia('(pointer: coarse)').matches) return;
+      e.preventDefault(); box.classList.add('on');
+    });
+    box.addEventListener('click', (e) => { if (e.target === box || e.target.id === 'donate-x') box.classList.remove('on'); });
+    addEventListener('keydown', (e) => { if (e.key === 'Escape') box.classList.remove('on'); });
+  })();
+</script>
 
 <script>
   // 언어: 한국어는 HTML 그대로, 영어·중국어는 아래 표로 바꾼다. 처음에는 브라우저 언어를 따른다
   const T = {
     en: {
-      nav1: 'Features', nav2: 'Install', nav3: 'FAQ',
+      don: 'Donate', dT: 'Support CubePanel', dS: 'Scan with your phone camera to open KakaoPay (Korea only). Your support really helps keep the app running.', dX: 'Close', nav1: 'Features', nav2: 'Install', nav3: 'FAQ',
       h1: 'A <em>Minecraft server</em> for your players,<br />in just a few clicks',
       lead: 'No commands or config files needed. Create servers, install mods and modpacks, back up, and find crash causes, all in one app.',
       dl: 'Free download', meta: 'Windows 10 · 11 (64-bit) · macOS (Apple silicon) · Free', dlMac: 'Free download for Mac', mac: 'macOS (Apple silicon)',
@@ -269,7 +300,7 @@
       soon: 'Coming soon', version: 'Version', bits: '(64-bit)', changes: 'What’s new'
     },
     zh: {
-      nav1: '功能', nav2: '安装方法', nav3: '常见问题',
+      don: '赞助', dT: '赞助 CubePanel', dS: '用手机相机扫描即可打开 KakaoPay 转账（仅限韩国）。您的赞助对应用的运营有很大帮助。', dX: '关闭', nav1: '功能', nav2: '安装方法', nav3: '常见问题',
       h1: '和玩家们一起玩的<em>Minecraft 服务器</em>，<br />点几下就搞定',
       lead: '不懂命令和配置文件也没关系。从创建服务器到安装模组和整合包、备份、查找崩溃原因，一个应用全搞定。',
       dl: '免费下载', meta: 'Windows 10 · 11（64 位）· macOS（Apple 芯片）· 免费', dlMac: 'Mac 免费下载', mac: 'macOS（Apple 芯片）',
