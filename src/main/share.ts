@@ -328,7 +328,7 @@ onServerEvent((e) => {
     }, 300)
     return
   }
-  if (e.type === 'status' || e.type === 'players' || e.type === 'invite') {
+  if (e.type === 'status' || e.type === 'players' || e.type === 'invite' || e.type === 'backups') {
     const { folderPath: _f, ...rest } = e
     void _f
     h.link.send({ t: 'ev', e: rest })
@@ -514,6 +514,18 @@ interface Remote {
 }
 const LOG_KEEP = 2000
 const remotes = new Map<string, Remote>() // 방번호 → 연결
+
+// 답을 기다리는 시간. 큰 월드를 백업·복원하거나, 켜기 전에 자동 백업하거나, 저장하고 끄는 일은 몇 분씩 걸린다
+// (연결이 끊기면 dropPending이 바로 알리므로 길게 기다려도 멈춰 있지 않는다)
+const SLOW = new Set(['startServer', 'stopServer', 'createBackup', 'restoreBackup', 'deleteBackup'])
+export const answerWaitMs = (channel: string): number => (SLOW.has(channel) ? 60 * 60_000 : 20_000)
+function dropPending(r: Remote): void {
+  for (const p of r.pending.values()) {
+    clearTimeout(p.timer)
+    p.reject(new Error('방장 컴퓨터와 연결이 끊겨서 결과를 받지 못했어요. 하던 일은 끝났을 수 있으니 다시 연결되면 확인해 주세요.'))
+  }
+  r.pending.clear()
+}
 const sharesFile = (): string => path.join(app.getPath('userData'), 'shares.json')
 
 function readJoined(): Joined[] {
@@ -539,7 +551,10 @@ function connectRemote(joined: Joined, hello: object = {}): Remote {
       if (r.waiters.some((w, i) => w(m) && (r.waiters.splice(i, 1), true))) return
       if (m.t === 'host') {
         r.hostOnline = !!m.online
-        if (!r.hostOnline) r.state = 'stopped'
+        if (!r.hostOnline) {
+          r.state = 'stopped'
+          dropPending(r)
+        }
         emit(joined.room, { type: 'status', state: r.state })
         toWindows({ type: 'shares', folderPath: '' })
       } else if (m.t === 'role') {
@@ -578,6 +593,7 @@ function connectRemote(joined: Joined, hello: object = {}): Remote {
         // 들어가다 막혔으면(코드 무효·인원 꽉 참 등) 기다리던 쪽에 바로 알린다
         for (const w of r.waiters.splice(0)) w({ t: 'closed', code })
         r.hostOnline = false
+        dropPending(r)
         if (code === 4003 && joined.token) {
           // 방장이 끊었다: 이유를 적어 두고 (앱을 껐다 켜도 남는다) 눌러 보면 알려 준 뒤 목록에서 뺀다
           if (!joined.gone) {
@@ -616,6 +632,7 @@ function onHostEvent(r: Remote, e: Record<string, unknown>): void {
     r.players = Array.isArray(e.players) ? e.players.map(String) : []
     emit(room, { type: 'players', players: r.players })
   } else if (e.type === 'invite') emit(room, { type: 'invite', invite: e.invite })
+  else if (e.type === 'backups') emit(room, { type: 'backups' })
   else if (e.type === 'notify') {
     r.joined.notify = e.on !== false
     writeJoined()
@@ -640,9 +657,10 @@ setRemoteForwarder(async (room, channel, args) => {
       r.pending.delete(id)
       reject(new Error('방장 컴퓨터가 응답하지 않아요.'))
     }
-    const entry = { resolve, reject, timer: setTimeout(expire, 20_000), bump: () => {
+    const ms = answerWaitMs(channel)
+    const entry = { resolve, reject, timer: setTimeout(expire, ms), bump: () => {
       clearTimeout(entry.timer)
-      entry.timer = setTimeout(expire, 20_000)
+      entry.timer = setTimeout(expire, ms)
     } }
     const timer = entry.timer
     r.pending.set(id, entry)

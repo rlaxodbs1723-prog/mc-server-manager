@@ -48,7 +48,7 @@ import { child, parseBedrockLevelDat, serializeBedrockLevelDat } from '../src/ma
 import { getBedrockExperiments, setBedrockExperiment, setBedrockHardcore } from '../src/main/bedrockexperiments'
 import { DatabaseSync } from 'node:sqlite'
 import { checkImportFolder, detectServer } from '../src/main/importserver'
-import { createShareInvite, joinShare, leaveShare, remoteServers, revokeShareDevice, setSharePerms, shareDevices, shareStatus, startSharing, stopSharing } from '../src/main/share'
+import { answerWaitMs, createShareInvite, joinShare, leaveShare, remoteServers, revokeShareDevice, setSharePerms, shareDevices, shareStatus, startSharing, stopSharing } from '../src/main/share'
 import { devSession, startDevRelay } from '../share/dev-relay.mjs'
 import { ipcMain } from 'electron'
 import { addAddonFile, bedrockProps, bedrockTellraw, checkAddons, listAddons, nethernetUdpPorts, removeAddon, setAddonEnabled } from '../src/main/bedrock'
@@ -1210,8 +1210,19 @@ async function shareChecks(): Promise<void> {
       expect(await waitUntil(() => remoteServers().some((s) => s.remote?.role === 'admin' && s.remote.perms.length === SHARE_PERMS.length)), '친구 쪽 권한이 관리자로 안 바뀌었어요')
       await ipc.__invoke('saveSettings', remotePath, { properties: { difficulty: 'hard', 'server-port': '1', 'enable-rcon': 'true', 'rcon.password': 'x' }, memoryMb: 99999, javaArgs: '-javaagent:evil.jar', automation: { welcome: '어서 와요', autoStart: true } })
       expect(JSON.stringify(savedSettings) === JSON.stringify({ properties: { difficulty: 'hard' }, automation: { welcome: '어서 와요' } }), `위험한 설정이 걸러지지 않았어요: ${JSON.stringify(savedSettings)}`)
+      // 오래 걸리는 일(백업 등)은 길게 기다리고, 그사이 연결이 끊기면 바로 알린다
+      expect(answerWaitMs('createBackup') > 10 * 60_000 && answerWaitMs('startServer') > 10 * 60_000 && answerWaitMs('getLog') === 20_000, '답을 기다리는 시간')
+      let backing = false
+      ipc.handle('createBackup', () => {
+        backing = true
+        return new Promise(() => undefined) // 끝나지 않는 백업
+      })
+      const slow = ipc.__invoke('createBackup', remotePath).then(() => '', (e: Error) => e.message)
+      expect(await waitUntil(() => backing), '백업 요청이 방장에게 안 갔어요')
       // 친구를 끊으면 그 친구는 더 이상 요청할 수 없다
       await revokeShareDevice(dir, devices[0].id)
+      const slowErr = await Promise.race([slow, new Promise<string>((r) => setTimeout(() => r('timeout'), 5000))])
+      expect(/연결이 끊겨서/.test(slowErr), `연결이 끊겼는데 백업 답을 계속 기다려요: ${slowErr}`)
       expect(await waitUntil(() => remoteServers().every((s) => !s.remote?.hostOnline)), '끊긴 친구가 아직 연결돼 있어요')
       // 끊긴 친구 앱에는 "끊겼다"는 이유가 남는다 (눌러 보면 알려 주고 목록에서 뺀다)
       expect(await waitUntil(() => remoteServers().some((s) => s.folderPath === remotePath && s.remote?.gone === 'revoked')), `끊긴 이유가 친구 쪽에 안 남았어요: ${JSON.stringify(remoteServers().map((s) => s.remote))}`)

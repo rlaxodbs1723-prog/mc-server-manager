@@ -2477,5 +2477,6 @@
   "가져올 월드를 고르거나 맵을 다 받은 뒤에 할 수 있어요": "Pick a world to import, or wait for the map to finish downloading",
   "[앱] 공유기에서 직접 열어 둔 포트로 접속되는지 확인하고 있어요.": "[App] Checking whether the port you forwarded on your router is reachable.",
   "[앱] 공유기에서 직접 열어 둔 포트로 접속돼서 playit 없이 열었어요. 브라우저의 playit 창은 닫아도 돼요.": "[App] The port you forwarded on your router is reachable, so the server opened without playit. You can close the playit page in your browser.",
-  "playit 승인 기다리기를 그만뒀어요.": "Stopped waiting for playit approval."
+  "playit 승인 기다리기를 그만뒀어요.": "Stopped waiting for playit approval.",
+  "방장 컴퓨터와 연결이 끊겨서 결과를 받지 못했어요. 하던 일은 끝났을 수 있으니 다시 연결되면 확인해 주세요.": "The connection to the owner's computer was lost, so the result didn't arrive. The task may have finished, so check once you're reconnected."
 }
