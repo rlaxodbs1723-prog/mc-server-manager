@@ -379,6 +379,18 @@ async function load() {
   $('#re').disabled = false
 }
 $('#re').onclick = load
+// 바로 들어가는 링크: /stats#비밀번호. # 뒤는 서버로 가지 않는다. 읽은 뒤 주소창에서 바로 지운다
+function keyFromLink() {
+  const raw = location.hash.slice(1)
+  if (!raw) return false
+  history.replaceState(null, '', location.pathname + location.search)
+  let key = raw
+  try { key = decodeURIComponent(raw) } catch { /* 비밀번호에 % 글자가 그대로 든 경우 */ }
+  localStorage.setItem('statsKey', key)
+  return true
+}
+window.addEventListener('hashchange', () => { if (keyFromLink()) load() })
+keyFromLink()
 document.addEventListener('mousemove', (e) => {
   const t = e.target.closest?.('[data-tip]'), tip = $('#tip')
   if (!t) return (tip.style.display = 'none')
