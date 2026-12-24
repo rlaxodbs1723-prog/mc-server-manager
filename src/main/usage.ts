@@ -79,6 +79,22 @@ export function crashSlug(title: string): string {
   return rules.find(([re]) => re.test(t))?.[1] ?? 'other'
 }
 
+// 서버 만들기가 실패한 원인을 셀 수 있는 짧은 이름으로 (파일 이름·주소·오류 내용은 보내지 않는다). 모르는 것은 other
+export function createFailSlug(e: unknown): string {
+  const err = e as { message?: unknown; code?: unknown; cause?: { code?: unknown; message?: unknown } } | null | undefined
+  const t = [err?.code, err?.message ?? e, err?.cause?.code, err?.cause?.message].filter(Boolean).join(' ')
+  const rules: [RegExp, string][] = [
+    [/EBUSY|EPERM|EACCES/, 'lock'], // 백신이 검사 중이거나 다른 프로그램이 파일을 잡고 있음
+    [/ENOSPC/, 'space'],
+    [/체크섬|다 받지 못했/, 'damaged'],
+    [/\(404\)/, 'missing'],
+    [/\((?:429|5\d\d)\)/, 'site'],
+    [/ETIMEDOUT|TIMEOUT|timed? ?out|aborted|다운로드가 멈췄/i, 'timeout'],
+    [/fetch failed|terminated|ENOTFOUND|EAI_AGAIN|ECONN|ENETUNREACH|socket hang up|network/i, 'net']
+  ]
+  return rules.find(([re]) => re.test(t))?.[1] ?? 'other'
+}
+
 // ---------- 이 컴퓨터에만 남기는 기록 ----------
 interface UsageState {
   firstRun: number // 이 통계를 처음 켠 때 (ms)

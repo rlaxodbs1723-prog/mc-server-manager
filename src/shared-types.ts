@@ -1007,7 +1007,7 @@ export function friendlyError(raw: string): string {
     return `${where}서버에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.`
   if (!korean && /ETIMEDOUT|timed? ?out|aborted/i.test(msg)) return `${where}서버가 응답하지 않아요. 잠시 뒤에 다시 해 주세요.`
   if (/ENOSPC/.test(msg)) return '디스크 공간이 부족해요. 공간을 비운 뒤에 다시 해 주세요.'
-  if (/EBUSY|EPERM|EACCES/.test(msg)) return '파일을 다른 프로그램이 쓰고 있어서 바꿀 수 없어요. 탐색기나 다른 프로그램을 닫고 다시 해 주세요.'
+  if (/EBUSY|EPERM|EACCES/.test(msg)) return '파일을 다른 프로그램이 쓰고 있어서 바꿀 수 없어요. 백신이 파일을 검사하는 중일 수 있으니 잠시 뒤에 다시 해 주세요. 계속 안 되면 탐색기나 다른 프로그램을 닫아 주세요.'
   if (!korean && /Unexpected token|JSON/.test(msg)) return `${where}에서 받은 정보를 읽지 못했어요. 잠시 뒤에 다시 해 주세요.`
   const status = /\((\d{3})\)/.exec(msg)?.[1]
   if (status === '404' && /요청 실패|다운로드 실패/.test(msg)) return `${site ? `${site}에서` : '서버에서'} 파일을 찾지 못했어요. 없어졌거나 주소가 바뀌었을 수 있어요.`

@@ -1441,7 +1441,7 @@
  "{0}서버에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.": "Couldn't connect to the {0}server. Check your internet connection.",
  "{0}서버가 응답하지 않아요. 잠시 뒤에 다시 해 주세요.": "The {0}server isn't responding. Try again later.",
  "디스크 공간이 부족해요. 공간을 비운 뒤에 다시 해 주세요.": "Not enough disk space. Free up space and try again.",
- "파일을 다른 프로그램이 쓰고 있어서 바꿀 수 없어요. 탐색기나 다른 프로그램을 닫고 다시 해 주세요.": "Another program is using the file, so it can't be changed. Close Explorer or other programs and try again.",
+ "파일을 다른 프로그램이 쓰고 있어서 바꿀 수 없어요. 백신이 파일을 검사하는 중일 수 있으니 잠시 뒤에 다시 해 주세요. 계속 안 되면 탐색기나 다른 프로그램을 닫아 주세요.": "Another program is using the file, so it can't be changed. Your antivirus may be scanning it, so try again in a moment. If it keeps happening, close Explorer or other programs.",
  "{0}에서 받은 정보를 읽지 못했어요. 잠시 뒤에 다시 해 주세요.": "Couldn't read the info from {0}. Try again later.",
  "{0} 파일을 찾지 못했어요. 없어졌거나 주소가 바뀌었을 수 있어요.": "Couldn't find the file {0}. It may have been removed or its address changed.",
  "{0}에서": "on {0}",

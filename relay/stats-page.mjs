@@ -96,6 +96,9 @@ function groupRefs(rows) {
 // ---- 새 분석 화면용 이름·도우미 ----
 const NETL = { upnp: '공유기가 포트를 열어 줌', reach: '밖에서 접속 확인됨', blocked: '포트는 열렸는데 밖에서 막힘', manual: '직접 열어 둔 포트로 접속됨', tunnel: '터널(playit)로 열림', tunnelFail: '터널도 실패', relay: '자체 중계로 열림', 'relay-reach': '중계로 밖에서 접속 확인됨', 'relay-blocked': '중계로 열었는데 밖에서 막힘', 'relay-failover': '중계가 끊겨 터널로 넘어감' }
 const FAILL = { 'double-nat': '공유기가 두 개 (이중 NAT)', 'no-upnp': '공유기가 자동 열기를 안 함', error: '공유기 오류', noip: '외부 주소를 못 알아냄', unknown: '알 수 없음' }
+const MKSTEP = { meta: '버전 확인', vanilla: '서버 파일 받기', java: 'Java 받기', loader: '로더 받기', install: '로더 설치', base: '기본 모드', etc: '그 밖의 단계' }
+const MKWHY = { lock: '파일이 잠김(백신 등)', space: '디스크 부족', damaged: '받은 파일 손상', missing: '파일 없음(404)', site: '사이트 문제', timeout: '응답 없음', net: '인터넷 끊김', other: '그 밖의 원인' }
+const mkName = (k) => { const i = k.indexOf('-'); const a = k.slice(0, i), c = k.slice(i + 1); return (MKSTEP[a] || a) + ' · ' + (MKWHY[c] || c) }
 const ERRL = { memory: '메모리 부족', port: '포트가 이미 쓰이는 중', java: '자바 버전이 안 맞음', 'missing-dep': '필요한 모드·플러그인이 없음', duplicate: '같은 모드가 두 번', 'client-mod': '클라이언트용 모드가 서버에 있음', 'version-mismatch': '버전이 안 맞는 모드', datapack: '데이터팩 문제', world: '월드·플레이어 파일 문제', hang: '서버가 멈춤', loop: '무한 반복', plugin: '플러그인 오류', other: '그 밖의 원인' }
 const AGEL = { d0: '설치 첫날', 'd1-7': '설치 1~7일째', 'd8-30': '설치 8~30일째', d31p: '설치 31일째 이후', old: '이 통계 전부터 쓰던 사용자' }
 const CFGL = { mem: '서버 메모리', mc: '마인크래프트 버전', mods: '모드 수', pack: '모드팩 여부', port: '서버 포트', xplay: '자바+배드락 같이 접속' }
@@ -221,6 +224,7 @@ function render(d) {
     }
     b += '</div>'
     b += '<h2>튕김 원인 (30일)</h2><div class="card">' + list((U.errRows || []).map((x) => [ERRL[x[0]] || x[0], x[1]]), '#f87171', '1.4.1부터 모여요.') + '</div>'
+    b += '<h2>서버 만들기 실패 (30일)</h2><div class="card">' + list((U.mkfailRows || []).map((x) => [mkName(x[0]), x[1]]), '#f87171', '1.4.9부터 모여요.') + '</div>'
     net = b
 
     // 사용자: 신규·재방문, 첫 실행 퍼널, 유지

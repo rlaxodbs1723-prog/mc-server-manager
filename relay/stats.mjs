@@ -169,6 +169,7 @@ export async function usage(token) {
     healthFail: group('app-fail-'),
     healthCrash: group('app-crash-'),
     errRows: group('app-err-'),
+    mkfailRows: group('app-mkfail-'), // 서버 만들기 실패: <단계>-<원인>
     cfgRows: group('app-cfg-'),
     refSlugs: refSlugs, // 방문 경로 이름별 횟수 (아래에서 계산)
     dlClicks,

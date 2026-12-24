@@ -22,7 +22,7 @@ import { getBedrockManage, runBedrockAction } from './bedrockmanage'
 import { getBedrockExperiments, setBedrockExperiment, setBedrockHardcore } from './bedrockexperiments'
 import { checkBedrockUpdate, importBedrockWorld, installBedrockHit, updateBedrock } from './bedrockops'
 import { searchBedrockStore } from './curseforge'
-import { initUsageState, track as trackUsage, trackOnce, trackOpen } from './usage'
+import { createFailSlug, initUsageState, track as trackUsage, trackOnce, trackOpen } from './usage'
 // 기능 사용 통계: 이 기능을 쓸 때 "썼다"는 신호만 보낸다 (내용은 보내지 않는다)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const used = <A extends any[], R>(feature: string, fn: (...a: A) => R) => (...a: A): R => (trackUsage(`feature-${feature}`), fn(...a))
@@ -292,7 +292,11 @@ ipcMain.handle('createServer', async (event, options: CreateServerOptions, taskI
     trackOnce('create')
     return info
   } catch (e) {
-    if (!(e instanceof CancelledError)) notify('서버를 만들지 못했어요', `${options.name}: ${friendlyError(e instanceof Error ? e.message.split('\n')[0] : String(e))}`)
+    if (!(e instanceof CancelledError)) {
+      // 어느 단계에서 어떤 종류로 실패했는지만 센다 (create-로 시작하면 만든 횟수에 섞이므로 mkfail-로)
+      trackUsage(`mkfail-${latest.phase ?? 'etc'}-${createFailSlug(e)}`)
+      notify('서버를 만들지 못했어요', `${options.name}: ${friendlyError(e instanceof Error ? e.message.split('\n')[0] : String(e))}`)
+    }
     throw e
   } finally {
     clearInterval(tick)

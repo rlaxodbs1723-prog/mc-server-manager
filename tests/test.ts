@@ -35,7 +35,7 @@ import * as mods from '../src/main/mods'
 import { curseForgeKeySource, getFile, hasCurseForgeKey, mapFiles, removeCurseForgeKey, searchMaps, setCurseForgeKey } from '../src/main/curseforge'
 import { autoBackupBeforeStart, backupBase, backupRoot, changeBackupFolder, copyTree, createBackup, isExternalProbe, deleteBackup, getBackupSettings, listBackups, restoreBackup, setBackupSettings } from '../src/main/backup'
 import { analyzeCrash, analyzeJoinFailure } from '../src/main/crash'
-import { ageBucket, crashSlug, mcBucket, memBucket, modBucket } from '../src/main/usage'
+import { ageBucket, crashSlug, createFailSlug, mcBucket, memBucket, modBucket } from '../src/main/usage'
 import http from 'http'
 import dgram from 'dgram'
 import { execFileSync } from 'child_process'
@@ -261,6 +261,18 @@ async function quick(): Promise<void> {
     expect(modBucket(0) === '0' && modBucket(10) === '1-10' && modBucket(11) === '11-50' && modBucket(151) === '151p', '모드 수 구간')
     expect(mcBucket('1.21.4') === '1.21' && mcBucket('26.3') === '26.3' && mcBucket('1.21') === '1.21' && mcBucket('24w14a') === 'other' && mcBucket('') === 'other', '마크 버전 구간')
     expect(crashSlug('메모리가 부족해요') === 'memory' && crashSlug('포트를 다른 프로그램이 쓰고 있어요') === 'port' && crashSlug('같은 모드가 두 번 들어 있어요') === 'duplicate' && crashSlug('처음 보는 오류') === 'other', '튕김 원인 이름')
+    const fails: [unknown, string][] = [
+      [Object.assign(new Error("EBUSY: resource busy or locked, open 'C:\\\\x'"), { code: 'EBUSY' }), 'lock'],
+      [Object.assign(new Error('fetch failed'), { cause: { code: 'ENOTFOUND' } }), 'net'],
+      [Object.assign(new Error('fetch failed'), { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } }), 'timeout'],
+      [new Error('다운로드 실패 (404): https://example.com/a.jar'), 'missing'],
+      [new Error('요청 실패 (503): https://example.com'), 'site'],
+      [new Error('받은 파일이 손상됐어요 (체크섬 불일치): https://example.com'), 'damaged'],
+      [Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }), 'space'],
+      [new Error('처음 보는 오류'), 'other'],
+      [undefined, 'other']
+    ]
+    for (const [e, want] of fails) expect(createFailSlug(e) === want, `만들기 실패 원인: ${want} ← ${String(e)} (${createFailSlug(e)})`)
   })
   await check('이번 변경: 보이는 거리 기본값 16은 10일 때만 바꾸고 직접 정한 값은 둔다 / 스폰 보호 0', () => {
     for (const [have, want] of [['10', '16'], ['8', '8'], ['32', '32']]) {
