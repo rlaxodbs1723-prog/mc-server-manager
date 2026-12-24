@@ -196,6 +196,30 @@ export function markRelayUsed(folderPath: string, used: boolean): void {
   }
 }
 
+// 서버마다 "공유기가 보이스챗 음성 포트(UDP)를 거절했는지" 기억한다. 거절한 서버는 다음에 켤 때부터 음성만 중계로 연다
+// (모드는 켤 때 음성 주소를 읽어서, 거절을 알게 된 그 판에는 바꿀 수 없다)
+const voiceFile = (): string => path.join(dir(), 'voice-refused.json')
+function readVoice(): Record<string, boolean> {
+  try {
+    return JSON.parse(fs.readFileSync(voiceFile(), 'utf8')) as Record<string, boolean>
+  } catch {
+    return {}
+  }
+}
+export const wasVoiceRefused = (folderPath: string): boolean => readVoice()[path.basename(folderPath)] === true
+export function markVoiceRefused(folderPath: string, refused: boolean): void {
+  try {
+    const all = readVoice()
+    if ((all[path.basename(folderPath)] === true) === refused) return
+    if (refused) all[path.basename(folderPath)] = true
+    else delete all[path.basename(folderPath)]
+    fs.mkdirSync(dir(), { recursive: true })
+    fs.writeFileSync(voiceFile(), JSON.stringify(all))
+  } catch {
+    // 못 남겨도 괜찮다
+  }
+}
+
 // 이 서버의 포트들을 중계로 연다. locals: 종류 -> 이 컴퓨터에서 서버가 쓰는 포트. 돌려주는 값: 접속 주소(host)와 종류별 중계 포트
 export async function openRelay(folderPath: string, locals: Partial<Record<RelayKind, number>>): Promise<{ host: string; ports: Partial<Record<RelayKind, number>> }> {
   const kinds = (Object.keys(locals) as RelayKind[]).filter((k) => locals[k] != null)

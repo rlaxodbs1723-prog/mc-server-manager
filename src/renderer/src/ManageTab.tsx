@@ -8,6 +8,7 @@ import PlayerDialog, { ago } from './PlayerDialog'
 import Select from './Select'
 import { Confirm, Empty, Loading, Modal, useToast } from './ui'
 import { cleanError } from './util'
+import { plain } from './ansi'
 import WelcomeBox from './WelcomeBox'
 import { WhitelistPanel } from './WhitelistDialog'
 
@@ -52,6 +53,10 @@ function Card({ title, icon, children, extra, perm }: { title: string; icon: Rea
   )
 }
 
+// 관리 탭에 보이는 것이 바뀌었다고 서버가 남기는 줄 (로그 머리 "]: " 바로 뒤에서만 찾는다. 채팅으로 흉내 낼 수 없게)
+// 난이도 · 기본 게임 모드 · OP · 차단·차단 풀기
+const MANAGE_CHANGED = /\]: (?:System chat: )?(?:The difficulty has been set to |The default game mode is now |Made \S+ (?:a|no longer a) server operator|Banned |Unbanned )/
+
 export default function ManageTab({ folderPath, running }: { folderPath: string; running: boolean }) {
   const toast = useToast()
   const [info, setInfo] = useState<ManageInfo | null>(null)
@@ -71,12 +76,20 @@ export default function ManageTab({ folderPath, running }: { folderPath: string;
     return window.api.getManageInfo(folderPath).then(setInfo)
   }, [folderPath])
 
-  // 접속자가 바뀌거나 서버가 켜지고 꺼질 때 새로 읽는다
+  // 접속자가 바뀌거나 서버가 켜지고 꺼질 때 새로 읽는다.
+  // 콘솔·게임 안·다른 기기에서 난이도·OP·차단을 바꿔도 서버가 남기는 줄을 보고 바로 다시 읽는다 (여러 줄이 한꺼번에 와도 한 번만)
   useEffect(() => {
     load()
-    return window.api.onServerEvent((e) => {
-      if (e.folderPath === folderPath && (e.type === 'players' || e.type === 'status')) load()
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const off = window.api.onServerEvent((e) => {
+      if (e.folderPath !== folderPath) return
+      if (e.type === 'players' || e.type === 'status') load()
+      else if (e.type === 'log' && MANAGE_CHANGED.test(plain(e.line)) && !timer) timer = setTimeout(() => ((timer = null), load()), 500)
     })
+    return () => {
+      off()
+      if (timer) clearTimeout(timer)
+    }
   }, [folderPath, load])
 
   async function act(action: ManageAction, done?: string) {

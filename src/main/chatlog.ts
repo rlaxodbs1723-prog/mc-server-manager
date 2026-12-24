@@ -138,7 +138,8 @@ function parseChatLine(line: string, tr: Translators, players: Set<string>): Cha
     return { time, kind: 'join', name: mm[1], text: '' }
   }
   if ((mm = msg.match(/^(\S+) left the game$/))) return { time, kind: 'leave', name: mm[1], text: '' }
-  if ((mm = msg.match(/^(\S+) has (?:made the advancement|completed the challenge|reached the goal) \[(.+)\]$/))) return { time, kind: 'advancement', name: mm[1], text: tr.advancement(mm[2]) }
+  if ((mm = msg.match(/^(\S+) has (made the advancement|completed the challenge|reached the goal) \[(.+)\]$/)))
+    return { time, kind: 'advancement', name: mm[1], text: tr.advancement(mm[3]), adv: mm[2].startsWith('made') ? 'task' : mm[2].startsWith('completed') ? 'challenge' : 'goal' }
   if ((mm = msg.match(/^\[(Server|Rcon|서버)\] (.*)$/))) return { time, kind: 'say', name: mm[1], text: mm[2] }
   const name = msg.split(' ')[0]
   if (!players.has(name)) return null

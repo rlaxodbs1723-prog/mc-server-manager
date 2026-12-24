@@ -333,6 +333,7 @@ export interface ChatEvent {
   kind: 'chat' | 'join' | 'leave' | 'death' | 'advancement' | 'say'
   name: string
   text: string
+  adv?: 'task' | 'challenge' | 'goal' // 발전 과제 종류 (게임 채팅의 문구·색이 다르다)
 }
 
 export interface PlayerRecord {

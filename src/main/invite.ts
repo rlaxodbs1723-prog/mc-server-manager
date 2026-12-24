@@ -13,7 +13,7 @@ import { domainProblem, refreshDomain, setDomainOffline } from './domain'
 import { originalPort } from './tempport'
 import { track, trackOnce } from './usage'
 import { closeAllTunnels, closeTunnel, linkTunnel, markPlayitOffered, markTunnelUsed, playitOfferDue, onTunnelHealth, openTunnel, tunnelLinked, wasTunnelUsed } from './tunnel'
-import { closeAllRelays, closeRelay, killLeftoverRelays, markRelayUsed, onRelayHealth, openRelay, relayEnabled, RelayError, wasRelayUsed, lastRelayWay, type RelayKind } from './relay'
+import { closeAllRelays, closeRelay, killLeftoverRelays, markRelayUsed, markVoiceRefused, onRelayHealth, openRelay, relayEnabled, RelayError, wasRelayUsed, wasVoiceRefused, lastRelayWay, type RelayKind } from './relay'
 
 const status = new Map<string, InviteStatus>() // 서버 폴더 -> 초대 상태
 const openedPorts = new Map<string, number>() // 서버 폴더 -> 열어 둔 포트
@@ -103,6 +103,17 @@ function closeRelayUnlessVoice(folderPath: string): void {
   }
   closeRelay(folderPath)
 }
+function voiceHostIsRelay(folderPath: string): boolean {
+  for (const rel of VOICE_FILES) {
+    try {
+      const m = VOICE_HOST_RE.exec(fs.readFileSync(path.join(folderPath, rel), 'utf8'))
+      if (m) return /^relay\.cubepanel\.kr(:\d+)?$/i.test(m[1].trim())
+    } catch {
+      // 파일 없음
+    }
+  }
+  return false
+}
 function voiceHostIsTunnel(folderPath: string): boolean {
   for (const rel of VOICE_FILES) {
     try {
@@ -119,7 +130,8 @@ export async function prepareVoiceTunnel(folderPath: string): Promise<void> {
     // 지난번에 자체 중계로 열었던 서버: 보이스챗 포트도 중계로 미리 열고 음성 주소를 맞춘다 (자바·Geyser 포트도 같이 열려서 서버가 켜질 때 그대로 이어 쓴다)
     // Geyser도 같은 까닭으로 배드락 친구에게 알릴 주소(중계 주소)를 켜기 전에 정한다
     // playit으로 열 보이스챗 서버도 음성 포트만 중계로 연다 (playit UDP로는 음성이 안 붙는다)
-    const voiceOnly = !isBedrockFolder(folderPath) && relayEnabled() && !wasRelayUsed(folderPath) && tunnelLinked() && playitFits(folderPath, 0)
+    // 공유기가 지난번에 음성 포트를 거절한 서버도 음성 포트만 중계로 연다 (게임은 그대로 공유기로)
+    const voiceOnly = !isBedrockFolder(folderPath) && relayEnabled() && !wasRelayUsed(folderPath) && ((tunnelLinked() && playitFits(folderPath, 0)) || wasVoiceRefused(folderPath))
     if (!isBedrockFolder(folderPath) && relayEnabled() && (wasRelayUsed(folderPath) || voiceOnly)) {
       const all = relayLocals(folderPath, serverPort(folderPath))
       const locals: Partial<Record<RelayKind, number>> = voiceOnly ? (all.voice ? { voice: all.voice } : {}) : all
@@ -232,14 +244,20 @@ async function open(folderPath: string, name: string): Promise<void> {
   const geyserTcp = !bedrock && crossplayOn(folderPath) ? crossplayPort(folderPath) : null
   if (geyserTcp != null) openPort(geyserTcp, `MC CubePanel - ${name}`, 'TCP').catch(() => {})
   const udpFailed: number[] = []
+  const voice = bedrock ? undefined : voicechatPort(folderPath, port)[0]
+  const voiceOnRelay = voiceHostIsRelay(folderPath) // 이번 판은 음성을 이미 중계로 열었다 (거절돼도 알릴 필요 없다)
   await Promise.all(
     udp.map((p) =>
       openPort(p, `MC CubePanel - ${name}`, 'UDP')
         .then((r) => {
           console.log(`[port] UDP ${p} open: ${r.ok ? 'ok' : 'failed - ' + r.message}`)
-          if (!r.ok) udpFailed.push(p)
+          if (p === voice && voice !== port) markVoiceRefused(folderPath, !r.ok)
+          if (!r.ok && !(p === voice && voiceOnRelay)) udpFailed.push(p)
         })
-        .catch(() => void udpFailed.push(p))
+        .catch(() => {
+          if (p === voice && voice !== port) markVoiceRefused(folderPath, true)
+          if (!(p === voice && voiceOnRelay)) udpFailed.push(p)
+        })
     )
   )
   // 포트는 1시간짜리라, 서버가 켜져 있는 동안 20분마다 다시 요청해 늘린다

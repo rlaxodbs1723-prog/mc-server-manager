@@ -12,7 +12,7 @@ import path from 'path'
 import { SHARE_PERMS, type ServerEvent, type ServerListItem, type ServerState, type ShareDevice, type SharePerm, type ShareRole, type Software } from '../shared-types'
 import { getAccount, onAccountChange, sessionToken } from './account'
 import { localHandler, REMOTE, setRemoteForwarder } from './remoteipc'
-import { getState, onServerEvent } from './runner'
+import { getPlayers, getState, onServerEvent } from './runner'
 import { notify } from './notify'
 import { patchServerInfo, readServerInfo } from './servers'
 
@@ -247,6 +247,8 @@ function hostLink(folderPath: string): void {
         h.link.send({ t: 'ev', to: m.device, e: { type: 'notify', on: notifyOf(folderPath, String(m.device)) } })
         h.link.send({ t: 'ev', to: m.device, e: meta(folderPath) })
         h.link.send({ t: 'ev', to: m.device, e: { type: 'status', state: stateOf(folderPath) } })
+        // 지금 접속한 사람도 (안 보내면 누가 들어오거나 나갈 때까지 "0명 접속"으로 보인다)
+        h.link.send({ t: 'ev', to: m.device, e: { type: 'players', players: getPlayers(folderPath) } })
       }
     },
     (open) => {
@@ -282,7 +284,8 @@ async function answer(folderPath: string, h: Hosting, m: Record<string, unknown>
     if (channel === 'stopServer') args.length = 0 // 강제 종료(저장 없이 끄기)는 방장만
     // 켜기 진행 상황은 방장 화면으로 보내는 것이라 친구 요청에는 버린다
     const event = { sender: { send: () => undefined } } as never
-    const value = await fn(event, folderPath, ...args)
+    let value = await fn(event, folderPath, ...args)
+    if (channel === 'getSettings') value = hideSecrets(value)
     // 중계 서버는 한 번에 256KB가 넘는 메시지를 받으면 연결을 끊는다 (아이템 그림이 든 인벤토리, 긴 채팅 기록).
     // 그래서 큰 답은 조각으로 나눠 보낸다. 중계 서버는 value를 그대로 넘기므로 중계 서버는 바꾸지 않아도 된다
     const text = JSON.stringify(value ?? null)
@@ -292,6 +295,16 @@ async function answer(folderPath: string, h: Hosting, m: Record<string, unknown>
   } catch (e) {
     reply({ ok: false, error: e instanceof Error ? e.message : String(e) })
   }
+}
+
+// 친구에게 설정을 보여 줄 때 숨기는 것: 비밀번호·비밀 키(rcon.password, management-server-secret 등),
+// 방장 컴퓨터의 다른 서버 이름, 자바 실행 옵션(비밀 값이 들어 있을 수 있다)
+const SECRET_KEY = /pass(word)?|secret|token|key$/i
+export function hideSecrets(value: unknown): unknown {
+  if (!value || typeof value !== 'object') return value
+  const v = value as { properties?: Record<string, string> }
+  const properties = Object.fromEntries(Object.entries(v.properties ?? {}).map(([k, val]) => [k, SECRET_KEY.test(k) && val ? '' : val]))
+  return { ...v, properties, otherAutoStart: [], javaArgs: '' }
 }
 
 // 서버에 생긴 일을 친구들에게 알린다. 로그는 0.3초씩 모아서 한 번에 (중계 요청 수를 아끼려고)

@@ -91,7 +91,7 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
       {invite.udpFailed?.length ? (
         <span
           className="name-bad"
-          title={`공유기가 보이스챗 음성 포트(UDP ${invite.udpFailed.join(', ')})를 열어 주지 않았어요. 게임 접속은 되지만 음성은 다른 집에서 안 될 수 있어요. 공유기 관리 화면에서 UDP ${invite.udpFailed.join(', ')}번 포트를 이 컴퓨터로 직접 열어 주세요.`}
+          title={`공유기가 보이스챗 음성 포트(UDP ${invite.udpFailed.join(', ')})를 열어 주지 않았어요. 게임 접속은 되지만 이번에는 음성이 다른 집에서 안 될 수 있어요. 서버를 다시 켜면 음성은 CubePanel 중계로 연결돼요.`}
         >
           음성 포트 안 열림
         </span>

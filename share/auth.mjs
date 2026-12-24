@@ -10,7 +10,7 @@
 // 남이 만든 로그인 링크를 눌러도 브라우저가 "내 컴퓨터"로 돌아오고, verifier가 없으면 토큰을 못 받으므로 계정을 뺏기지 않는다.
 // 비밀 값(세션 토큰·한 번 쓰는 코드)은 해시만 저장한다. 비밀번호는 받지 않는다 (로그인은 Discord·Google 화면에서 한다)
 //
-// 저장소 키: acct:<provider>:<id> 계정 · ss:<hash> 세션 · st:<state> 로그인 진행 중 · oc:<hash> 한 번 쓰는 코드
+// 저장소 키: acct:<provider>:<id> 계정 · ss:<hash> 세션 · st:<state> 로그인 진행 중 · oc:<hash> 한 번 쓰는 코드 · pl:<hash> 폰 앱이 가져갈 로그인 결과
 
 const SESSION_MS = 30 * 86400_000
 const STATE_MS = 10 * 60_000
@@ -120,12 +120,16 @@ export async function handleAuth(req, { store, providers, base, adminKey = '', n
   if (m && req.method === 'GET') {
     const p = providers[m[1]]
     if (!p) return page('이 로그인 방식은 아직 쓸 수 없어요.', 404)
-    const port = Number(url.searchParams.get('port'))
+    // 폰 앱(mobile=1): 앱 주소(cubepanel://)로 돌아가는 것은 안드로이드 브라우저가 막을 때가 많아서,
+    // 앱이 만든 무작위 poll 번호로 결과를 맡겨 두고 앱이 가져간다 (/api/auth/poll). 코드만 가져가도 verifier가 없으면 토큰을 못 받는다(PKCE)
+    const mobile = url.searchParams.get('mobile') === '1'
+    const poll = url.searchParams.get('poll') ?? ''
+    const port = mobile ? 0 : Number(url.searchParams.get('port'))
     const challenge = url.searchParams.get('challenge')
-    if (!Number.isInteger(port) || port < 1024 || port > 65535 || !isHex(challenge, 64)) return page('잘못된 로그인 요청이에요. 앱에서 다시 눌러 주세요.', 400)
+    if ((mobile ? !isHex(poll, 64) : !Number.isInteger(port) || port < 1024 || port > 65535) || !isHex(challenge, 64)) return page('잘못된 로그인 요청이에요. 앱에서 다시 눌러 주세요.', 400)
     await sweep(store, 'st:', now())
     const state = randomHex(16)
-    await store.put(`st:${state}`, { provider: m[1], port, challenge, exp: now() + STATE_MS })
+    await store.put(`st:${state}`, { provider: m[1], port, ...(mobile && { poll: await hash(poll) }), challenge, exp: now() + STATE_MS })
     return Response.redirect(p.authorize(`${base}/api/auth/${m[1]}/callback`, state), 302)
   }
 
@@ -137,7 +141,13 @@ export async function handleAuth(req, { store, providers, base, adminKey = '', n
     const st = isHex(state, 32) ? await store.get(`st:${state}`) : null
     if (st) await store.delete(`st:${state}`)
     if (!p || !st || st.provider !== m[1] || st.exp < now()) return page('로그인 시간이 지났어요. 앱에서 다시 눌러 주세요.', 400)
-    const back = (q) => Response.redirect(`http://127.0.0.1:${st.port}/cb?${new URLSearchParams(q)}`, 302)
+    const back = async (q) => {
+      if (!st.poll) return Response.redirect(`http://127.0.0.1:${st.port}/cb?${new URLSearchParams(q)}`, 302)
+      // 폰 앱: 결과를 맡겨 두고 안내만 한다 (앱이 가져가면서 이 창을 닫는다)
+      await sweep(store, 'pl:', now())
+      await store.put(`pl:${st.poll}`, { ...q, exp: now() + CODE_MS })
+      return page(q.c ? '로그인됐어요. 이 창을 닫고 CubePanel 앱으로 돌아가세요.' : '로그인하지 못했어요. 앱에서 다시 시도해 주세요.', 200)
+    }
     const code = url.searchParams.get('code')
     if (!code) return back({ error: 'cancel' }) // 로그인 화면에서 취소
     let prof
@@ -153,6 +163,17 @@ export async function handleAuth(req, { store, providers, base, adminKey = '', n
     await sweep(store, 'oc:', now())
     await store.put(`oc:${await hash(c)}`, { acct: id, challenge: st.challenge, exp: now() + CODE_MS })
     return back({ c })
+  }
+
+  // 2-1. 폰 앱이 맡겨 둔 로그인 결과를 가져감 (한 번만). 아직 없으면 { wait: true }
+  if (path === 'poll' && req.method === 'GET') {
+    const id = url.searchParams.get('id') ?? ''
+    if (!isHex(id, 64)) return json({ error: 'bad' }, 400)
+    const key = `pl:${await hash(id)}`
+    const got = await store.get(key)
+    if (!got || got.exp < now()) return json({ wait: true })
+    await store.delete(key)
+    return json(got.c ? { c: got.c } : { error: got.error ?? 'cancel' })
   }
 
   // 3. 앱이 세션 토큰을 받아 감
@@ -248,6 +269,6 @@ const safeAvatar = (u) => (/^https:\/\/(cdn\.discordapp\.com|lh3\.googleusercont
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
 const page = (msg, status) =>
   new Response(
-    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MC CubePanel</title><body style="margin:0;display:grid;place-items:center;min-height:100vh;background:#101013;color:#f2f3f5;font-family:system-ui,'Malgun Gothic',sans-serif"><p>${msg}</p></body>`,
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MC CubePanel</title><body style="margin:0;display:grid;place-items:center;min-height:100vh;background:#101013;color:#f2f3f5;font-family:system-ui,'Malgun Gothic',sans-serif;padding:0 24px;text-align:center;line-height:1.6"><p>${msg}</p></body>`,
     { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }
   )

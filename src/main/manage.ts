@@ -4,7 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import type { Difficulty, GameMode, ManageAction, ManageInfo } from '../shared-types'
 import { readProperties, writeProperties } from './properties'
-import { getPlayers, getState, sendCommand, syncPlayers } from './runner'
+import { getPlayers, getState, quietQuery, sendCommand, stripColors, syncPlayers } from './runner'
 import { readServerInfo } from './servers'
 
 // Geyser(배드락 친구) 이름은 앞에 점·별이 붙는다. @a 같은 선택자나 공백은 막는다 (명령어에 그대로 들어간다)
@@ -25,7 +25,8 @@ export async function getManageInfo(folderPath: string): Promise<ManageInfo> {
   await syncPlayers(folderPath) // 로그로 놓친 접속자가 있으면 먼저 바로잡는다
   const ops = new Set(readNames(folderPath, 'ops.json').map((n) => n.toLowerCase()))
   const props = readProperties(folderPath)
-  const difficulty = DIFFICULTIES.find((d) => d === props.difficulty) ?? 'easy'
+  // 게임 안(세계 설정·/difficulty)에서 바꾸면 server.properties는 그대로라서, 켜져 있으면 서버에 직접 물어본다
+  const difficulty = (await liveDifficulty(folderPath)) ?? DIFFICULTIES.find((d) => d === props.difficulty) ?? 'easy'
   const gamemode = GAMEMODES.find((g) => g === props.gamemode) ?? 'survival'
   return {
     players: getPlayers(folderPath).map((name) => ({ name, op: ops.has(name.toLowerCase()) })),
@@ -33,6 +34,18 @@ export async function getManageInfo(folderPath: string): Promise<ManageInfo> {
     difficulty,
     gamemode
   }
+}
+
+// "difficulty"만 보내면 지금 난이도를 알려 준다: "The difficulty is Peaceful" (로그 머리 "]: " 바로 뒤에서만 찾는다. 채팅으로 흉내 낼 수 없게)
+const DIFFICULTY_ANSWER = /\]: (?:System chat: )?The difficulty is (\w+)\s*$/i
+async function liveDifficulty(folderPath: string): Promise<Difficulty | null> {
+  if (getState(folderPath) !== 'running') return null
+  const lines = await quietQuery(folderPath, ['difficulty'], (l) => DIFFICULTY_ANSWER.test(stripColors(l)), { idleMs: 200, maxMs: 2500, firstMs: 2000 }).catch(() => [] as string[])
+  const name = DIFFICULTY_ANSWER.exec(stripColors(lines[0] ?? ''))?.[1].toLowerCase()
+  const found = DIFFICULTIES.find((d) => d === name) ?? null
+  // 다음에 켤 때도 같게: 설정 파일도 맞춰 둔다
+  if (found && readProperties(folderPath).difficulty !== found) writeProperties(folderPath, { difficulty: found })
+  return found
 }
 
 function checkName(name: string): string {

@@ -56,6 +56,23 @@ try {
   // 쓴 때(seen)를 적어서 "최근에 쓴 계정"이 세어지고, 이름·이메일은 여전히 안 나온다
   expect(st.active7d >= 1 && st.active30d >= st.active7d && typeof st.old7 === 'number' && typeof st.back7 === 'number', `활동 통계가 이상해요: ${JSON.stringify(st)}`)
 
+  // 폰 앱 로그인: 결과를 poll 번호로 맡겨 두고, 앱이 한 번만 가져간다. 같은 verifier로만 토큰을 받는다
+  {
+    const vm = crypto.randomBytes(32).toString('hex')
+    const poll = crypto.randomBytes(32).toString('hex')
+    const pollRes = () => go(`/api/auth/poll?id=${poll}`).then((r) => r.json())
+    const r1 = await go(`/api/auth/dev/start?mobile=1&poll=${poll}&challenge=${sha(vm)}`)
+    expect((await pollRes()).wait === true, '로그인 전인데 결과가 있어요')
+    const r2 = await go(r1.headers.get('location'))
+    expect(r2.status === 200 && (await r2.text()).includes('로그인됐어요'), '폰 앱 로그인 안내 페이지가 안 나왔어요')
+    const got = await pollRes()
+    expect(/^[0-9a-f]{64}$/.test(got.c ?? ''), `폰 앱이 결과를 못 가져갔어요: ${JSON.stringify(got)}`)
+    expect((await pollRes()).wait === true, '맡겨 둔 결과를 두 번 가져갔어요')
+    expect((await go('/api/auth/poll?id=xyz')).status === 400, '이상한 poll 번호를 받아 줬어요')
+    expect((await go(`/api/auth/dev/start?mobile=1&challenge=${sha(vm)}`)).status === 400, 'poll 번호 없는 폰 로그인을 받아 줬어요')
+    expect(/^[0-9a-f]{64}$/.test((await (await token(got.c, vm)).json()).token ?? ''), '폰 앱 로그인으로 토큰을 받지 못했어요')
+  }
+
   // 잘못된 시작 요청
   expect((await go('/api/auth/dev/start?port=80&challenge=' + sha('x'))).status === 400, '이상한 포트를 받아 줬어요')
   expect((await go('/api/auth/nope/start?port=45678&challenge=' + sha('x'))).status === 404, '없는 로그인 방식을 받아 줬어요')

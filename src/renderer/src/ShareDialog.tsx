@@ -1,6 +1,6 @@
 import { Copy, KeyRound, Link2, Share2, Trash2, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { ShareDevice, SharePerm } from '../../shared-types'
+import { SHARE_PERMS, type ShareDevice, type SharePerm } from '../../shared-types'
 import { useLeaveAnimation } from './leave'
 import { PERM_INFO } from './perms'
 import { Confirm, Loading, useToast } from './ui'
@@ -8,7 +8,7 @@ import { cleanError } from './util'
 
 // 서버 공유 (방장): 넓은 설정 창.
 //   공유: 초대 코드 만들기·복사, 공유받은 친구 목록, 공유 끄기
-//   권한: 친구 한 명이나 전체를 골라 할 수 있는 일을 정한다 (새로 들어온 친구는 보기만으로 시작)
+//   권한: 친구 한 명이나 전체를 골라 할 수 있는 일을 정한다 (새로 들어온 친구는 모든 권한으로 시작)
 // 서버는 늘 이 컴퓨터에서 돈다. 친구는 자기 CubePanel에서 이 서버를 보고, 받은 권한만큼 다룬다
 
 type Tab = '공유' | '권한'
@@ -66,7 +66,7 @@ export default function ShareDialog({ folderPath, onClose }: { folderPath: strin
   async function makeCode(): Promise<void> {
     setBusy(true)
     try {
-      const c = await window.api.createShareInvite(folderPath, [])
+      const c = await window.api.createShareInvite(folderPath, [...SHARE_PERMS])
       setCode(c)
       await window.api.copyText(c).catch(() => undefined)
       toast('초대 코드를 복사했어요. 친구에게 보내 주세요!', 'success')
@@ -127,7 +127,7 @@ export default function ShareDialog({ folderPath, onClose }: { folderPath: strin
         <p className="body">친구 CubePanel에서도 이 서버를 보고, 정해 준 만큼 다룰 수 있게 해요.</p>
         <ul className="share-notes">
           <li>서버는 계속 이 컴퓨터에서 돌아가요. 친구가 보려면 이 컴퓨터와 CubePanel이 켜져 있어야 해요.</li>
-          <li>친구마다 할 수 있는 일을 따로 정할 수 있어요. 기본은 "보기만"이에요.</li>
+          <li>친구마다 할 수 있는 일을 따로 정할 수 있어요. 기본은 모든 권한이에요.</li>
           <li>파일, 모드, 월드 초기화는 언제나 방장만 할 수 있어요.</li>
         </ul>
         <button className="btn primary lg" disabled={busy} onClick={() => run(() => window.api.startSharing(folderPath))}>
@@ -156,7 +156,7 @@ export default function ShareDialog({ folderPath, onClose }: { folderPath: strin
             {code ? '새 코드 만들기' : '코드 만들기'}
           </button>
         </div>
-        <p className="hint">새로 들어온 친구는 보기만으로 시작해요. 들어온 뒤 "권한"에서 할 수 있는 일을 정해 주세요.</p>
+        <p className="hint">새로 들어온 친구는 모든 권한으로 시작해요. 들어온 뒤 "권한"에서 바꿀 수 있어요.</p>
         <p className="hint">친구가 CubePanel → 새 서버 만들기 → "공유받은 서버"에 넣으면 돼요. 한 번만 쓸 수 있고 하루 안에 써야 해요.</p>
 
         <div className="label" style={{ marginTop: 18 }}>
@@ -237,7 +237,7 @@ export default function ShareDialog({ folderPath, onClose }: { folderPath: strin
               ? '누르면 모든 친구에게 바로 적용돼요.'
               : devices?.length
                 ? '위에서 친구나 전체를 골라 주세요.'
-                : '친구가 들어오면 여기서 권한을 줄 수 있어요. 새로 들어온 친구는 보기만으로 시작해요.'}
+                : '친구가 들어오면 여기서 권한을 바꿀 수 있어요. 새로 들어온 친구는 모든 권한으로 시작해요.'}
         </p>
         <PermEditor
           perms={shownPerms}
