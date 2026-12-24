@@ -1,4 +1,5 @@
 import { Copy, KeyRound, Link2, Share2, Trash2, X, type LucideIcon } from 'lucide-react'
+import QRCode from 'qrcode'
 import { useEffect, useRef, useState } from 'react'
 import { SHARE_PERMS, type ShareDevice, type SharePerm } from '../../shared-types'
 import { useLeaveAnimation } from './leave'
@@ -156,6 +157,7 @@ export default function ShareDialog({ folderPath, onClose }: { folderPath: strin
             {code ? '새 코드 만들기' : '코드 만들기'}
           </button>
         </div>
+        {code && <CodeQr code={code} />}
         <p className="hint">새로 들어온 친구는 모든 권한으로 시작해요. 들어온 뒤 "권한"에서 바꿀 수 있어요.</p>
         <p className="hint">친구가 CubePanel → 새 서버 만들기 → "공유받은 서버"에 넣으면 돼요. 한 번만 쓸 수 있고 하루 안에 써야 해요.</p>
 
@@ -384,6 +386,27 @@ function PermEditor({
           })}
         </div>
       ))}
+    </div>
+  )
+}
+
+// 휴대폰 CubePanel 앱의 "QR 찍기"로 찍으면 코드를 따로 칠 필요 없이 바로 들어온다
+function CodeQr({ code }: { code: string }) {
+  const [svg, setSvg] = useState('')
+  useEffect(() => {
+    let live = true
+    QRCode.toString(code, { type: 'svg', margin: 2, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } })
+      .then((s) => live && setSvg(s))
+      .catch(() => live && setSvg(''))
+    return () => {
+      live = false
+    }
+  }, [code])
+  if (!svg) return null
+  return (
+    <div className="share-qr">
+      <div className="share-qr-img" dangerouslySetInnerHTML={{ __html: svg }} />
+      <p className="hint">휴대폰 CubePanel 앱에서 서버 추가 → QR 찍기로 찍어도 돼요.</p>
     </div>
   )
 }

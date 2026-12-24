@@ -33,6 +33,7 @@ export default function WorldResetDialog({ folderPath, mcVersion, properties, wo
   const [keepDatapacks, setKeepDatapacks] = useState(true)
   const [busy, setBusy] = useState(false)
   const [importWorld, setImportWorld] = useState<SaveWorld | null>(null)
+  const [worldWaiting, setWorldWaiting] = useState(false) // 맵·월드를 고르는 중: 리셋하면 맵 없이 새 월드가 된다
 
   // 예전 버전 형식(default, flat 등)이 들어 있으면 목록에 그대로 보여 준다
   const typeOptions = LEVEL_TYPES.some((o) => o.value === levelType) ? LEVEL_TYPES : [...LEVEL_TYPES, { value: levelType, label: levelType }]
@@ -71,7 +72,7 @@ export default function WorldResetDialog({ folderPath, mcVersion, properties, wo
           : '서버를 처음 켤 때 아래 설정으로 월드를 만들어요.'}
       </p>
 
-      <WorldSource serverVersion={mcVersion} picked={importWorld} onChange={setImportWorld}>
+      <WorldSource serverVersion={mcVersion} picked={importWorld} onChange={setImportWorld} onWaiting={setWorldWaiting}>
       <div className="reset-fields">
         {worldExists && (
           <label className="reset-row">
@@ -120,7 +121,7 @@ export default function WorldResetDialog({ folderPath, mcVersion, properties, wo
         <button className="btn" onClick={onClose} disabled={busy}>
           취소
         </button>
-        <button className={`btn ${worldExists ? 'danger' : 'primary'}`} onClick={confirm} disabled={busy}>
+        <button className={`btn ${worldExists ? 'danger' : 'primary'}`} onClick={confirm} disabled={busy || worldWaiting} title={worldWaiting ? '가져올 월드를 고르거나 맵을 다 받은 뒤에 할 수 있어요' : undefined}>
           {busy ? <span className="spinner" /> : worldExists ? '리셋하기' : '저장하기'}
         </button>
       </div>

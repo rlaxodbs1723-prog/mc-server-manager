@@ -14,7 +14,7 @@ import { applyDomain, checkReachable, closeAllPorts, getInvite, initInvite, rech
 import { checkDomainName, claimDomain, getDomain, releaseDomain } from './domain'
 import { getAvatar } from './avatar'
 import { cancelLogin, deleteAccount, getAccount, login, loginProviders, logout, refreshAccount } from './account'
-import { createShareInvite, initShareClient, initShareHost, joinShare, leaveShare, remoteServers, revokeShareDevice, setShareNotify, setSharePerms, shareDevices, shareStatus, shareMetaChanged, startSharing, stopSharing } from './share'
+import { createShareInvite, ensureShareRoom, initShareClient, initShareHost, joinShare, leaveShare, remoteServers, revokeShareDevice, setShareNotify, setSharePerms, shareDevices, shareStatus, shareMetaChanged, startSharing, stopSharing } from './share'
 import { detectServer } from './importserver'
 import { addAddonFile, isBedrockFolder, latestBedrock, listAddons, removeAddon, setAddonEnabled } from './bedrock'
 import { allowLoopback, getLoopbackState } from './bedrockloopback'
@@ -286,6 +286,7 @@ ipcMain.handle('createServer', async (event, options: CreateServerOptions, taskI
       })
     }
     eta.finish()
+    ensureShareRoom(info.folderPath) // 폰 앱(같은 계정)에서 바로 보이게
     notify('서버를 만들었어요', `${options.name} 서버가 준비됐어요. 눌러서 열어 보세요.`)
     trackUsage(`create-${options.modpackId ? 'modpack' : options.software}`)
     trackOnce('create')
@@ -367,7 +368,11 @@ ipcMain.handle('renameServer', (_event, folderPath: string, name: string) => {
 })
 ipcMain.handle('duplicateServer', used('duplicate', (_event, folderPath: string, name: string) => {
   const target = checkServerFolder(folderPath)
-  return withLock(target, '서버 복제', () => duplicateServer(target, String(name)))
+  return withLock(target, '서버 복제', async () => {
+    const info = await duplicateServer(target, String(name))
+    ensureShareRoom(info.folderPath) // 복제본은 원본과 다른 방을 쓴다
+    return info
+  })
 }))
 ipcMain.handle('deleteServer', async (_event, folderPath: string) => {
   const target = checkServerFolder(folderPath)

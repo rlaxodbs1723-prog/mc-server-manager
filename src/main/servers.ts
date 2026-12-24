@@ -1029,6 +1029,7 @@ export async function duplicateServer(folderPath: string, name: string): Promise
     info.createdAt = new Date().toISOString()
     delete info.domainPending
     delete info.relayKey // 중계 열쇠도 원본 서버의 것이다 (복제본이 같은 포트를 같이 쓰지 않게)
+    delete info.share // 공유 방도 원본 서버의 것이다 (같은 방에 방장이 둘이면 서로 끊는다)
     delete info.domain // 이름 주소는 원본 서버의 것이다 (복제본이 같은 주인 열쇠를 갖지 않게)
     fs.writeFileSync(path.join(target, INFO_FILE), JSON.stringify(info, null, 2))
     fs.rmSync(path.join(target, CREATING_FILE), { force: true })

@@ -331,14 +331,19 @@ export function WorldSource({
   serverVersion,
   picked,
   onChange,
+  onWaiting,
   children
 }: {
   serverVersion: string
   picked: SaveWorld | null
   onChange: (w: SaveWorld | null) => void
+  onWaiting: (waiting: boolean) => void // 가져올 월드를 아직 안 골랐다(맵을 받는 중 포함): 만들기·리셋 버튼을 막는다
   children: React.ReactNode // 새 월드 만들기 설정
 }) {
   const [mode, setMode] = useState<Mode>(picked ? 'mine' : 'new')
+  // "내 월드·zip"·"맵 다운로드"를 골라 놓고 월드가 아직 없을 때 만들면 맵 없이 새 월드가 생긴다 (맵을 받는 중에 누르는 경우가 많다)
+  const waiting = mode !== 'new' && !picked
+  useEffect(() => onWaiting(waiting), [waiting, onWaiting])
   const mismatch = picked?.version && serverVersion && picked.version !== serverVersion
 
   const choose = (m: Mode) => {

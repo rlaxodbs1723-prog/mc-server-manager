@@ -3,7 +3,7 @@
 // 웹소켓 잠자기(hibernation)를 써서, 아무도 말하지 않는 동안은 요금이 들지 않는다
 // 로그인: https://cubepanel.kr/api/auth/* (규칙은 auth.mjs). 계정은 Auth Durable Object 하나에 모아 둔다
 import { DurableObject } from 'cloudflare:workers'
-import { handleAuth, realProviders, verify } from './auth.mjs'
+import { handleAuth, ownRoom, realProviders, verify } from './auth.mjs'
 import { onClose, onMessage } from './room.mjs'
 
 const ROOM_RE = /^\/api\/share\/([0-9a-f]{32})$/
@@ -15,7 +15,10 @@ export default {
     const m = ROOM_RE.exec(path)
     if (!m) return new Response('not found', { status: 404 })
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket only', { status: 426 })
-    return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(req)
+    // 방 번호를 머리글로 같이 넘긴다 (다른 머리글은 그대로 둬야 웹소켓 연결이 된다)
+    const headers = new Headers(req.headers)
+    headers.set('X-Room', m[1])
+    return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(new Request(req, { headers }))
   }
 }
 
@@ -36,10 +39,18 @@ export class Auth extends DurableObject {
     const a = await verify(this.store(), token)
     return a ? { id: a.id, name: a.name } : null
   }
+
+  // 방(ShareRoom)이 부른다: "내 서버" 목록에 넣기·빼기
+  async own(acctId, room, on) {
+    await ownRoom(this.store(), acctId, room, on)
+  }
 }
 
 export class ShareRoom extends DurableObject {
-  async fetch() {
+  async fetch(req) {
+    // 방 번호를 적어 둔다 ("내 서버" 목록에 넣을 때 쓴다. 잠들었다 깨어나면 요청 주소를 다시 볼 수 없다)
+    const id = req.headers.get('X-Room')
+    if (id && /^[0-9a-f]{32}$/.test(id) && (await this.ctx.storage.get('roomId')) !== id) await this.ctx.storage.put('roomId', id)
     const pair = new WebSocketPair()
     this.ctx.acceptWebSocket(pair[1])
     return new Response(null, { status: 101, webSocket: pair[0] })
@@ -52,7 +63,20 @@ export class ShareRoom extends DurableObject {
       store: { get: (k) => storage.get(k), put: (k, v) => storage.put(k, v), delete: (k) => storage.delete(k) },
       sockets: () => this.ctx.getWebSockets().map((ws) => this.wrap(ws)),
       now: () => Date.now(),
-      verify: (session) => (typeof session === 'string' ? authStub(this.env).check(session) : null)
+      verify: (session) => (typeof session === 'string' ? authStub(this.env).check(session) : null),
+      // 폰 푸시 알림: Expo 푸시 서비스로 보낸다 (안드로이드·아이폰 알림 서버로 넘겨 준다)
+      push: async (messages) => {
+        const res = await fetch('https://exp.host/--/api/v2/push/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(messages)
+        })
+        return (await res.json())?.data ?? null
+      },
+      own: async (acctId, on) => {
+        const room = await storage.get('roomId')
+        if (room) await authStub(this.env).own(acctId, room, on)
+      }
     }
   }
 

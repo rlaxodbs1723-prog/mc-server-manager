@@ -2,6 +2,8 @@
 // - 방장: 공유한 서버마다 방에 붙어 있다가, 친구의 요청 중 허락된 것만 이 앱의 원래 기능으로 실행하고 답한다.
 //         서버 로그·상태·접속자 변화는 친구들에게 그대로 알린다
 // - 친구: 공유받은 서버를 목록에 "remote:방번호"로 보여 주고, 화면의 요청을 방장에게 보낸다 (remoteipc.ts)
+// - 방장 본인의 폰 앱: 모든 서버가 방을 하나씩 갖고, 같은 계정으로 로그인한 폰은 초대 코드 없이 모든 권한으로 들어온다
+//   (방이 기기 번호를 "o-..."로 준다). 친구 공유를 켜지 않은 서버는 share.open이 false다
 // 서버는 늘 방장 컴퓨터에서 돈다. 방장 앱이 꺼져 있으면 친구 쪽은 "방장 컴퓨터가 꺼져 있어요"가 된다
 // 시험용: MCSM_SHARE_RELAY=ws://localhost:8788 (node share/dev-relay.mjs)
 import { app, BrowserWindow } from 'electron'
@@ -51,7 +53,10 @@ const cleanPerms = (list: unknown): SharePerm[] => SHARE_PERMS.filter((p) => Arr
 // 방(중계)에는 "보기만/관리자" 표시만 둔다. 실제 권한은 방장 앱이 기기별로 갖고 있다
 const roleOf = (perms: SharePerm[]): ShareRole => (perms.length ? 'admin' : 'view')
 const presetOf = (role: unknown): SharePerm[] => (role === 'admin' ? [...SHARE_PERMS] : [])
+// 방장 본인(같은 계정의 폰): 방이 "o-"로 시작하는 기기 번호를 준다. 친구 기기 번호는 16진수뿐이라 흉내 낼 수 없다
+const isOwner = (device: string): boolean => device.startsWith('o-')
 function permsOf(folderPath: string, device: string, role: unknown): SharePerm[] {
+  if (isOwner(device)) return [...SHARE_PERMS]
   const p = readServerInfo(folderPath).share?.perms?.[device]
   return p ? cleanPerms(p) : presetOf(role)
 }
@@ -192,6 +197,7 @@ interface Hosting {
   waiters: ((m: Record<string, unknown>) => boolean)[]
   logBuf: string[]
   flush: ReturnType<typeof setTimeout> | null
+  clients?: number // 방에 붙어 있는 친구·폰 수 (0이면 로그·상태를 보내지 않는다. 예전 중계 서버는 안 알려 줘서 모름 = 보낸다)
 }
 const hosting = new Map<string, Hosting>() // 서버 폴더 → 방 연결
 
@@ -224,12 +230,13 @@ function hostLink(folderPath: string): void {
         h.link.send({ t: 'devices' }) // 친구 목록을 미리 받아 둔다
       }
       if (m.t === 'devices') deviceCache.set(folderPath, m.list) // 누가 물었든 최신 목록은 적어 둔다
-      if (m.t === 'left') h.link.send({ t: 'devices' })
+      if (m.t === 'left' && !isOwner(String(m.device))) h.link.send({ t: 'devices' })
+      if (m.t === 'clients') h.clients = Number(m.n) || 0
       if (h.waiters.some((w, i) => w(m) && (h.waiters.splice(i, 1), true))) return
       if (m.t === 'rpc') void answer(folderPath, h, m)
       // 친구가 들어오면 이 서버가 무엇인지와 지금 상태를 그 친구에게 알린다
       if (m.t === 'joined') {
-        h.link.send({ t: 'devices' })
+        if (!m.owner) h.link.send({ t: 'devices' })
         // 처음 들어온 친구: 그 초대 코드에 정해 둔 권한을 준다
         if (m.first) {
           const share = readServerInfo(folderPath).share
@@ -310,7 +317,8 @@ export function hideSecrets(value: unknown): unknown {
 // 서버에 생긴 일을 친구들에게 알린다. 로그는 0.3초씩 모아서 한 번에 (중계 요청 수를 아끼려고)
 onServerEvent((e) => {
   const h = hosting.get(e.folderPath)
-  if (!h?.online) return
+  if (e.type === 'status') pushState(e.folderPath, h, e.state) // 방에 못 붙어 있어도 상태는 적어 둔다 (다음 변화를 바르게 알리려고)
+  if (!h?.online || h.clients === 0) return // 아무도 안 보고 있다
   if (e.type === 'log') {
     h.logBuf.push(e.line)
     h.flush ??= setTimeout(() => {
@@ -327,21 +335,47 @@ onServerEvent((e) => {
   }
 })
 
+// 폰 푸시 알림: 서버가 켜지거나(켜는 중 → 켜짐) 꺼지면(켜짐 → 꺼짐) 방에 알리고, 방이 그때 앱을 안 보고 있는 폰에 보낸다.
+// 받는 사람: 방장 본인 폰 + 공유 중이면 알림을 끄지 않은 친구 (방이 정한다. 친구 공유를 끈 서버는 친구가 없다)
+const lastState = new Map<string, ServerState>()
+function pushState(folderPath: string, h: Hosting | undefined, state: ServerState): void {
+  const was = lastState.get(folderPath)
+  lastState.set(folderPath, state)
+  if (!h?.online) return
+  const on = state === 'running' && was !== 'running'
+  const off = state === 'stopped' && (was === 'running' || was === 'stopping') // 켜다가 실패한 것(starting → stopped)은 빼고
+  if (!on && !off) return
+  const share = readServerInfo(folderPath).share
+  const name = readServerInfo(folderPath).name
+  const skip = Object.entries(share?.notify ?? {})
+    .filter(([, v]) => v === false)
+    .map(([d]) => d)
+  h.link.send({ t: 'push', title: on ? '서버가 켜졌어요' : '서버가 꺼졌어요', body: on ? `${name}에 들어갈 수 있어요.` : name, skip })
+}
+
 // 서버 이름·버전이 바뀌면 붙어 있는 친구들에게 바로 알린다 (안 그러면 다시 연결될 때까지 예전 이름이 보인다)
 export function shareMetaChanged(folderPath: string): void {
   const h = hosting.get(folderPath)
   if (h?.online) h.link.send({ t: 'ev', e: meta(folderPath) })
 }
 
-// 앱을 켤 때: 공유 중인 서버들을 방에 붙인다
+// 앱을 켤 때: 모든 서버를 방에 붙인다 (친구 공유를 안 켠 서버도: 방장 본인 폰 앱이 쓴다)
 export function initShareHost(folders: string[]): void {
-  for (const f of folders) {
-    try {
-      if (readServerInfo(f).share) hostLink(f)
-    } catch {
-      // 정보 파일이 없는 폴더
-    }
+  for (const f of folders) ensureShareRoom(f)
+}
+
+// 서버에 방이 없으면 만들고(친구 공유는 꺼진 채로) 붙인다. 새로 만들거나 복제한 서버도 부른다
+export function ensureShareRoom(folderPath: string): void {
+  try {
+    if (!readServerInfo(folderPath).share) patchServerInfo(folderPath, { share: { room: hex(16), key: hex(32), open: false } })
+    hostLink(folderPath)
+  } catch {
+    // 정보 파일이 없는 폴더
   }
+}
+const sharingOpen = (folderPath: string): boolean => {
+  const share = readServerInfo(folderPath).share
+  return !!share && share.open !== false
 }
 
 const needLogin = (): void => {
@@ -356,7 +390,8 @@ onAccountChange(() => {
 
 export function startSharing(folderPath: string): void {
   needLogin()
-  if (!readServerInfo(folderPath).share) patchServerInfo(folderPath, { share: { room: hex(16), key: hex(32) } })
+  const share = readServerInfo(folderPath).share
+  patchServerInfo(folderPath, { share: share ? { ...share, open: true } : { room: hex(16), key: hex(32), open: true } })
   hostLink(folderPath)
 }
 
@@ -374,7 +409,7 @@ async function hostRequest<T>(folderPath: string, msg: object, pred: (m: Record<
 // 초대 코드: "방번호-코드". 코드는 한 번만 쓸 수 있고 기본 하루 동안 유효하다
 export async function createShareInvite(folderPath: string, raw: SharePerm[]): Promise<string> {
   const share = readServerInfo(folderPath).share
-  if (!share) throw new Error('공유하고 있지 않은 서버예요.')
+  if (!share || !sharingOpen(folderPath)) throw new Error('공유하고 있지 않은 서버예요.')
   const perms = cleanPerms(raw)
   const code = crypto.randomBytes(6).toString('base64url').replace(/[-_]/g, 'x')
   const codeHash = hash(code)
@@ -428,9 +463,16 @@ export async function setSharePerms(folderPath: string, device: string, raw: Sha
 
 // 공유 끄기: 친구를 모두 끊고 이 서버의 공유 정보를 지운다 (다시 공유하면 새 방·새 코드)
 // why: 'off'(공유 끄기) · 'deleted'(서버를 지움). 친구 앱이 이유를 보여 준다
+// 공유만 끄면(off) 방은 남겨 둔다: 방장 본인 폰 앱은 계속 쓴다. 친구 권한·초대는 지운다
 export async function stopSharing(folderPath: string, why: 'off' | 'deleted' = 'off'): Promise<void> {
   const h = hosting.get(folderPath)
   if (h?.online) await hostRequest(folderPath, { t: 'close-room', why }, (m) => (m.t === 'closed' ? true : undefined)).catch(() => undefined)
+  if (why === 'off') {
+    const share = readServerInfo(folderPath).share
+    deviceCache.delete(folderPath)
+    if (share) patchServerInfo(folderPath, { share: { room: share.room, key: share.key, open: false } })
+    return
+  }
   h?.link.stop()
   hosting.delete(folderPath)
   deviceCache.delete(folderPath)
@@ -438,7 +480,7 @@ export async function stopSharing(folderPath: string, why: 'off' | 'deleted' = '
 }
 
 export const shareStatus = (folderPath: string): { sharing: boolean; online: boolean } => ({
-  sharing: !!readServerInfo(folderPath).share,
+  sharing: sharingOpen(folderPath),
   online: !!hosting.get(folderPath)?.online
 })
 

@@ -5,6 +5,8 @@
 //   { t: 'auth', as: 'host', key, session }          방장. 처음 붙은 방장의 열쇠가 이 방의 주인이 된다
 //   { t: 'auth', as: 'join', code, name, session }   초대 코드로 처음 들어오는 친구 → 이 기기 전용 열쇠(token)를 받는다
 //   { t: 'auth', as: 'client', token, session }      한 번 들어온 친구
+//   { t: 'auth', as: 'owner', session }              방장과 같은 계정 (폰 앱으로 내 서버 보기). 초대 코드 없이 모든 권한
+//     기기 번호는 연결마다 "o-..."로 새로 주고 저장하지 않는다 (친구 목록에도 안 보인다)
 // session은 로그인 세션 토큰(auth.mjs). 로그인하지 않았으면 4010으로 닫는다. 친구 이름은 로그인한 계정 이름을 쓴다
 // 방장 → 방: invite(초대 코드 등록) · devices(친구 목록) · revoke(친구 끊기) · ev(친구 모두에게 알림) · res(요청의 답)
 // 친구 → 방: rpc(방장에게 보내는 요청). 방이 권한(role)을 붙여 넘기므로 친구가 권한을 속일 수 없다
@@ -25,7 +27,11 @@ const isHex = (s, len) => typeof s === 'string' && new RegExp(`^[0-9a-f]{${len}}
 const cleanName = (s) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 40) || '이름 없는 기기'
 
 // env: { store: { get(k), put(k, v), delete(k) } (await 가능), sockets(): 붙어 있는 소켓들, now(): 시각,
-//        verify(session): 로그인한 계정 { id, name } 또는 null }
+//        verify(session): 로그인한 계정 { id, name } 또는 null,
+//        own(acctId, on): (있으면) 이 방을 그 계정의 "내 서버" 목록에 넣고/뺀다,
+//        push(messages): (있으면) 폰 푸시 알림을 보내고 Expo의 답(tickets)을 돌려준다 }
+// 폰 푸시 알림: 폰 앱이 { t: 'push-token', token }으로 Expo 푸시 토큰을 맡겨 두면, 방장이 { t: 'push', title, body, skip }을
+// 보낼 때 그 순간 방에 붙어 있지 않은 폰에만 보낸다 (붙어 있는 폰은 앱이 직접 알린다). skip: 알림을 끈 친구 기기들
 // 소켓: { send(obj), close(code, reason), attach (읽기), setAttach(obj) } — attach는 인증된 뒤의 정보 { as, device, role }
 export async function onMessage(env, ws, raw) {
   let msg
@@ -44,8 +50,14 @@ export async function onMessage(env, ws, raw) {
 export async function onClose(env, ws) {
   const me = ws.attach
   if (me?.as === 'host' && !env.sockets().some((s) => s !== ws && s.attach?.as === 'host')) broadcast(env, { t: 'host', online: false })
-  if (me?.as === 'client') sendHost(env, { t: 'left', device: me.device })
+  if (me?.as === 'client') {
+    sendHost(env, { t: 'left', device: me.device })
+    sendHost(env, { t: 'clients', n: clients(env).filter((s) => s !== ws).length })
+  }
 }
+
+// 붙어 있는 친구·폰 수를 방장에게 알린다: 아무도 없으면 방장이 로그·상태를 보내지 않아도 된다 (중계 요청 아끼기)
+const tellClients = (env) => sendHost(env, { t: 'clients', n: clients(env).length })
 
 const hostSocket = (env) => env.sockets().find((s) => s.attach?.as === 'host')
 const clients = (env) => env.sockets().filter((s) => s.attach?.as === 'client')
@@ -64,12 +76,32 @@ async function auth(env, ws, msg) {
     const owner = await env.store.get('host')
     if (owner && owner !== hash) return ws.close(4003, 'not owner')
     if (!owner) await env.store.put('host', hash)
+    // "내 서버" 목록: 방장 계정이 바뀌었으면 예전 계정 목록에서 빼고 새 계정 목록에 넣는다
+    const listed = await env.store.get('ownedBy')
+    if (env.own && listed !== acct.id) {
+      if (listed) await env.own(listed, false)
+      await env.own(acct.id, true)
+      await env.store.put('ownedBy', acct.id)
+    }
     await env.store.put('hostAcct', acct.id)
     // 예전 방장 연결(앱을 다시 켜기 전의 것)은 닫는다. 방장 연결은 하나만
     for (const s of env.sockets()) if (s !== ws && s.attach?.as === 'host') s.close(4000, 'replaced')
     ws.setAttach({ as: 'host' })
     ws.send({ t: 'ok', as: 'host' })
+    ws.send({ t: 'clients', n: clients(env).length })
     broadcast(env, { t: 'host', online: true })
+    return
+  }
+  if (msg.as === 'owner') {
+    // 방장과 같은 계정만. 방장이 한 번도 안 붙은 방이나 다른 계정이면 닫는다
+    const hostAcct = await env.store.get('hostAcct')
+    if (!hostAcct || hostAcct !== acct.id || (await env.store.get('closedWhy')) === 'deleted') return ws.close(4003, 'not owner')
+    const device = `o-${randomHex(6)}`
+    ws.setAttach({ as: 'client', device, role: 'admin', owner: true, acct: acct.id })
+    ws.send({ t: 'ok', as: 'owner', device, role: 'admin' })
+    ws.send({ t: 'host', online: !!hostSocket(env) })
+    sendHost(env, { t: 'joined', device, name: cleanName(acct.name), role: 'admin', owner: true })
+    tellClients(env)
     return
   }
   if (msg.as === 'join') {
@@ -90,6 +122,7 @@ async function auth(env, ws, msg) {
     ws.send({ t: 'ok', as: 'client', token, device, role: inv.role })
     ws.send({ t: 'host', online: !!hostSocket(env) })
     sendHost(env, { t: 'joined', device, name: devices[device].name, role: inv.role, first: true, invite: key })
+    tellClients(env)
     return
   }
   if (msg.as === 'client') {
@@ -111,6 +144,7 @@ async function auth(env, ws, msg) {
     ws.send({ t: 'ok', as: 'client', device, role })
     ws.send({ t: 'host', online: !!hostSocket(env) })
     sendHost(env, { t: 'joined', device, name: devices[device].name, role })
+    tellClients(env)
     return
   }
   return ws.close(4001, 'bad auth')
@@ -125,6 +159,7 @@ async function fromHost(env, ws, msg) {
     if (Object.keys(invites).length >= MAX_INVITES) return ws.send({ t: 'error', of: 'invite', error: 'too-many' })
     invites[msg.codeHash] = { role: msg.role, exp: env.now() + ms }
     await env.store.put('invites', invites)
+    await env.store.delete('closedWhy') // 공유를 껐다가 같은 방에서 다시 켰다
     return ws.send({ t: 'invited', codeHash: msg.codeHash })
   }
   if (msg.t === 'devices') return ws.send({ t: 'devices', list: await deviceList(env) })
@@ -133,6 +168,7 @@ async function fromHost(env, ws, msg) {
     if (devices[msg.device]) {
       delete devices[msg.device]
       await env.store.put('devices', devices)
+      await dropPush(env, [String(msg.device)])
       for (const s of clients(env)) if (s.attach?.device === msg.device) s.close(4003, 'revoked')
     }
     return ws.send({ t: 'devices', list: await deviceList(env) })
@@ -155,11 +191,21 @@ async function fromHost(env, ws, msg) {
     // why: 'off'(공유 끄기) · 'deleted'(서버 지움). 친구 앱이 이유를 보여 주려고 닫는 이유로 보낸다
     const why = msg.why === 'deleted' ? 'deleted' : 'off'
     await env.store.put('closedWhy', why)
-    for (const s of clients(env)) s.close(4003, why)
+    // 공유만 끈 것이면 방장 본인(폰)은 계속 쓴다. 서버를 지웠으면 본인도 끊고 "내 서버" 목록에서 뺀다
+    for (const s of clients(env)) if (why === 'deleted' || !s.attach?.owner) s.close(4003, why)
+    if (why === 'deleted') {
+      const listed = await env.store.get('ownedBy')
+      if (listed && env.own) await env.own(listed, false)
+      await env.store.delete('ownedBy')
+    }
+    const old = (await env.store.get('devices')) ?? {}
+    if (why === 'deleted') await env.store.delete('push')
+    else await dropPush(env, Object.keys(old))
     await env.store.delete('devices')
     await env.store.delete('invites')
     return ws.send({ t: 'closed' })
   }
+  if (msg.t === 'push') return sendPush(env, msg)
   if (msg.t === 'ev') {
     // 방장 → 친구 모두 (to가 있으면 그 기기에만)
     const out = { t: 'ev', e: msg.e }
@@ -174,14 +220,18 @@ async function fromHost(env, ws, msg) {
 
 async function fromClient(env, ws, me, msg) {
   if (msg.t === 'leave') {
+    if (me.owner) return ws.close(1000, 'left')
     // 친구가 스스로 목록에서 뺐다: 방장 친구 목록에서도 지운다 (자리 30개를 계속 차지하지 않게)
     const devices = (await env.store.get('devices')) ?? {}
     if (devices[me.device]) {
       delete devices[me.device]
       await env.store.put('devices', devices)
     }
+    await dropPush(env, [me.device])
     return ws.close(1000, 'left')
   }
+  if (msg.t === 'push-token') return savePushToken(env, me, msg.token)
+  if (msg.t === 'push-off') return dropPushToken(env, me, msg.token)
   if (msg.t !== 'rpc' || typeof msg.m !== 'string' || msg.m.length > 64) return
   const host = hostSocket(env)
   if (!host) return ws.send({ t: 'res', id: msg.id, ok: false, error: 'host-offline' })
@@ -193,4 +243,63 @@ async function deviceList(env) {
   const devices = (await env.store.get('devices')) ?? {}
   const online = new Set(clients(env).map((s) => s.attach?.device))
   return Object.entries(devices).map(([id, d]) => ({ id, name: d.name, pc: d.pc ?? '', role: d.role, added: d.added, online: online.has(id) }))
+}
+
+// ---------- 폰 푸시 알림 ----------
+const PUSH_TOKEN = /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,120}\]$/
+const MAX_PUSH_PER_KEY = 5
+// 친구는 기기 번호로, 방장 본인 폰은 계정으로 (본인 폰은 연결마다 기기 번호가 바뀐다)
+const pushKey = (me) => (me.owner ? `acct:${me.acct}` : me.device)
+
+async function savePushToken(env, me, token) {
+  if (!PUSH_TOKEN.test(String(token))) return
+  const push = (await env.store.get('push')) ?? {}
+  const key = pushKey(me)
+  push[key] = [...(push[key] ?? []).filter((t) => t !== token), token].slice(-MAX_PUSH_PER_KEY)
+  await env.store.put('push', push)
+}
+
+// 폰에서 알림을 껐거나 로그아웃했다: 그 폰 토큰만 지운다 (방장 본인 계정에는 다른 폰 토큰도 있을 수 있다)
+async function dropPushToken(env, me, token) {
+  const push = (await env.store.get('push')) ?? {}
+  const key = pushKey(me)
+  if (!push[key]?.includes(token)) return
+  push[key] = push[key].filter((t) => t !== token)
+  if (!push[key].length) delete push[key]
+  await env.store.put('push', push)
+}
+
+async function dropPush(env, keys) {
+  const push = (await env.store.get('push')) ?? {}
+  let changed = false
+  for (const k of keys) if (push[k]) (delete push[k], (changed = true))
+  if (changed) await env.store.put('push', push)
+}
+
+async function sendPush(env, msg) {
+  if (!env.push) return
+  const title = String(msg.title ?? '').slice(0, 80)
+  const body = String(msg.body ?? '').slice(0, 200)
+  if (!title) return
+  const push = (await env.store.get('push')) ?? {}
+  const devices = (await env.store.get('devices')) ?? {}
+  const hostAcct = await env.store.get('hostAcct')
+  const skip = new Set(Array.isArray(msg.skip) ? msg.skip.map(String) : [])
+  const online = new Set(clients(env).map((s) => pushKey(s.attach)))
+  // 받을 사람: 지금 친구 목록에 있는 친구(알림을 끈 친구 빼고) + 방장 본인. 방에 붙어 있으면 앱이 직접 알린다
+  const keys = [...Object.keys(devices).filter((d) => !skip.has(d)), ...(hostAcct ? [`acct:${hostAcct}`] : [])].filter((k) => !online.has(k))
+  const targets = keys.flatMap((k) => (push[k] ?? []).map((to) => ({ k, to })))
+  if (!targets.length) return
+  const tickets = await env.push(targets.map(({ to }) => ({ to, title, body, sound: 'default', channelId: 'server', priority: 'high' }))).catch(() => null)
+  // 앱을 지웠거나 알림을 끈 폰의 토큰은 버린다
+  if (!Array.isArray(tickets)) return
+  let changed = false
+  tickets.forEach((t, i) => {
+    if (t?.details?.error !== 'DeviceNotRegistered') return
+    const { k, to } = targets[i]
+    push[k] = (push[k] ?? []).filter((x) => x !== to)
+    if (!push[k].length) delete push[k]
+    changed = true
+  })
+  if (changed) await env.store.put('push', push)
 }

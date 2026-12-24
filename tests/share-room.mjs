@@ -1,6 +1,6 @@
 // 서버 공유 방 규칙 시험: 진짜 웹소켓으로 시험용 중계(dev-relay.mjs)에 방장·친구를 붙여 본다
 // 실행: node tests/share-room.mjs  (npm test가 같이 돌린다)
-import { devSession, startDevRelay } from '../share/dev-relay.mjs'
+import { devSession, sentPush, startDevRelay } from '../share/dev-relay.mjs'
 import { sha256 } from '../share/room.mjs'
 
 const PORT = 18788
@@ -159,6 +159,84 @@ try {
   host2.send({ t: 'devices' })
   expect((await host2.next((m) => m.t === 'devices')).list.length === 0, '스스로 나간 친구가 방장 친구 목록에 남았어요')
 
+  // 방장과 같은 계정은 초대 코드 없이 "내 서버"로 들어온다 (폰 앱). 다른 계정은 못 들어온다
+  const myRooms = async (session) => (await (await fetch(`http://localhost:${PORT}/api/auth/rooms`, { headers: { Authorization: `Bearer ${session}` } })).json()).rooms ?? []
+  expect((await myRooms(hostS)).includes(room), '방장 계정의 내 서버 목록에 방이 없어요')
+  expect(!(await myRooms(otherS)).includes(room), '다른 계정의 내 서버 목록에 방이 있어요')
+  const stranger = connect()
+  await stranger.open
+  stranger.send({ t: 'auth', as: 'owner', session: otherS })
+  expect((await stranger.next()).code === 4003, '다른 계정이 방장 본인으로 들어왔어요')
+  const mine = connect()
+  await mine.open
+  mine.send({ t: 'auth', as: 'owner', session: hostS })
+  const mineOk = await mine.next((m) => m.t === 'ok')
+  expect(mineOk.as === 'owner' && /^o-/.test(mineOk.device) && mineOk.role === 'admin', `방장 본인으로 들어가지 못했어요: ${JSON.stringify(mineOk)}`)
+  const mineJoined = await host2.next((m) => m.t === 'joined' && m.owner === true)
+  expect(mineJoined.device === mineOk.device, '방장에게 본인이 들어왔다고 안 알렸어요')
+  expect((await host2.next((m) => m.t === 'clients')).n >= 1, '방장에게 붙어 있는 수를 안 알렸어요')
+  host2.send({ t: 'devices' })
+  expect(!(await host2.next((m) => m.t === 'devices')).list.some((d) => d.id === mineOk.device), '방장 본인이 친구 목록에 보여요')
+
+  // 공유만 끄면(off) 친구는 끊기지만 방장 본인은 계속 쓴다
+  const offFriend = await joinAs('끄면 나가는 친구', friendS)
+  host2.send({ t: 'close-room', why: 'off' })
+  const offGone = await offFriend.fr.next((m) => m.t === 'closed')
+  expect(offGone.code === 4003 && offGone.reason === 'off', '공유를 껐는데 친구가 남았어요')
+  await host2.next((m) => m.t === 'closed')
+  mine.send({ t: 'rpc', id: 9, m: 'getLog', a: [] })
+  const mineRpc = await host2.next((m) => m.t === 'rpc' && m.id === 9)
+  expect(mineRpc.from === mineOk.device && mineRpc.role === 'admin', '공유를 끈 뒤 방장 본인 요청이 안 가요')
+
+  // 폰 푸시 알림: 방에 붙어 있지 않은 폰에만, 알림을 끈 친구는 빼고, 지운 폰의 토큰은 버린다
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const pushTo = () => sentPush.splice(0).map((x) => x.to)
+  const pf = await joinAs('푸시 친구', friendS)
+  const goneF = await joinAs('앱 지운 친구', friendS)
+  pf.fr.send({ t: 'push-token', token: 'ExponentPushToken[friendAAAAAAAAAA]' })
+  goneF.fr.send({ t: 'push-token', token: 'ExponentPushToken[GoneCCCCCCCCCCCC]' })
+  mine.send({ t: 'push-token', token: 'ExponentPushToken[ownerBBBBBBBBBBB]' })
+  mine.send({ t: 'push-token', token: 'not a token' })
+  await sleep(150)
+  host2.send({ t: 'push', title: '서버가 켜졌어요', body: '시험' })
+  await sleep(150)
+  expect(pushTo().length === 0, '방에 붙어 있는 폰에도 푸시를 보냈어요')
+  pf.fr.close()
+  goneF.fr.close()
+  await sleep(150)
+  host2.send({ t: 'push', title: '서버가 켜졌어요', body: '시험', skip: [goneF.ok.device] })
+  await sleep(150)
+  let to = pushTo()
+  expect(to.length === 1 && to[0].includes('friend'), `붙어 있지 않은 친구에게만 가야 해요: ${JSON.stringify(to)}`)
+  host2.send({ t: 'push', title: '서버가 꺼졌어요', body: '시험' })
+  await sleep(150)
+  to = pushTo()
+  expect(to.length === 2 && to.some((t) => t.includes('Gone')), `알림을 끄지 않은 두 친구에게 가야 해요: ${JSON.stringify(to)}`)
+  host2.send({ t: 'push', title: '서버가 꺼졌어요', body: '시험' })
+  await sleep(150)
+  to = pushTo()
+  expect(!to.some((t) => t.includes('Gone')), '지운 폰의 토큰을 버리지 않았어요')
+  mine.close()
+  await sleep(150)
+  host2.send({ t: 'push', title: '서버가 켜졌어요', body: '시험' })
+  await sleep(150)
+  expect(pushTo().some((t) => t.includes('owner')), '방에 없는 방장 본인 폰에 푸시가 안 갔어요')
+  // 폰에서 알림을 끄거나 로그아웃하면 그 폰 토큰을 지운다
+  const mineOff = connect()
+  await mineOff.open
+  mineOff.send({ t: 'auth', as: 'owner', session: hostS })
+  await mineOff.next((m) => m.t === 'ok')
+  mineOff.send({ t: 'push-off', token: 'ExponentPushToken[ownerBBBBBBBBBBB]' })
+  mineOff.close()
+  await sleep(150)
+  host2.send({ t: 'push', title: '서버가 켜졌어요', body: '시험' })
+  await sleep(150)
+  expect(!pushTo().some((t) => t.includes('owner')), '알림을 끈 폰에 푸시가 갔어요')
+  const mineAgain = connect()
+  await mineAgain.open
+  mineAgain.send({ t: 'auth', as: 'owner', session: hostS })
+  await mineAgain.next((m) => m.t === 'ok')
+
   // 공유를 끄면(close-room) 친구에게 이유(off·deleted)가 가고, 나중에 다시 붙어도 같은 이유를 받는다
   const stay = await joinAs('남은 친구', friendS)
   host2.send({ t: 'close-room', why: 'deleted' })
@@ -169,6 +247,13 @@ try {
   back.send({ t: 'auth', as: 'client', token: stay.ok.token, session: friendS })
   const again2 = await back.next()
   expect(again2.code === 4003 && again2.reason === 'deleted', `다시 붙었을 때 이유가 달라요: ${JSON.stringify(again2)}`)
+  // 서버를 지우면 방장 본인도 끊기고 내 서버 목록에서 빠진다
+  expect((await mineAgain.next((m) => m.t === 'closed')).code === 4003, '서버를 지웠는데 방장 본인 연결이 남았어요')
+  expect(!(await myRooms(hostS)).includes(room), '지운 서버가 내 서버 목록에 남았어요')
+  const mine2 = connect()
+  await mine2.open
+  mine2.send({ t: 'auth', as: 'owner', session: hostS })
+  expect((await mine2.next()).code === 4003, '지운 서버에 방장 본인으로 다시 들어왔어요')
 
   // 인증 없이 다른 메시지를 먼저 보내면 끊는다
   const rude = connect()

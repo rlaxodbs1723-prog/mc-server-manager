@@ -1176,6 +1176,10 @@ button.player.history .hint { flex-shrink: 0; white-space: nowrap; }
 .perm-targets .chip:hover { color: var(--text); }
 .perm-targets .chip.active { background: var(--primary); color: #fff; }
 .share-code-empty { flex: 1; min-width: 0; }
+.share-qr { display: flex; align-items: center; gap: 14px; margin: 4px 0 8px; }
+.share-qr-img { width: 132px; height: 132px; flex-shrink: 0; border-radius: var(--r-md); overflow: hidden; background: #fff; }
+.share-qr-img svg { display: block; width: 100%; height: 100%; }
+.share-qr .hint { margin: 0; }
 .perm-onoff { display: flex; gap: 6px; flex-shrink: 0; }
 .perm-every { margin-top: 8px; }
 .perm-state { display: block; } .perm-state.on { color: var(--primary); }

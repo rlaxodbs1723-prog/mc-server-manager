@@ -78,7 +78,7 @@ export async function prepareClaim(): Promise<string | null> {
 }
 
 // 브라우저에서 승인 받기: 코드를 만들고 승인 페이지를 연 뒤, 승인될 때까지 기다렸다가 키를 받아 저장한다
-export async function linkTunnel(timeoutMs = LINK_TIMEOUT_MS): Promise<void> {
+export async function linkTunnel(timeoutMs = LINK_TIMEOUT_MS, signal?: AbortSignal): Promise<void> {
   if (process.platform !== 'win32') throw new Error('터널 기능은 아직 Windows에서만 지원해요.')
   if (tunnelLinked()) return
   if (FAKE_LINK) {
@@ -97,6 +97,7 @@ export async function linkTunnel(timeoutMs = LINK_TIMEOUT_MS): Promise<void> {
   try {
     for (;;) {
       if (Date.now() > end) throw new Error('playit 승인을 기다리다 시간이 지났어요. 다시 해 주세요.')
+      if (signal?.aborted) throw new Error('playit 승인 기다리기를 그만뒀어요.')
       const state = await claimSetup(code).catch(() => 'WaitingForUser')
       if (state === 'UserAccepted') break
       if (state === 'UserRejected') throw new Error('playit 승인을 거절했어요.')
@@ -150,6 +151,29 @@ function readUsed(): Record<string, boolean> {
   }
 }
 export const wasTunnelUsed = (folderPath: string): boolean => readUsed()[path.basename(folderPath)] === true
+// 서버마다 "공유기에서 직접 열어 둔 포트로 밖에서 접속됐는지" 기억한다. 그런 서버는 다음부터 playit 승인을 권하지 않고 직접 연 포트부터 확인한다
+const manualFile = (): string => path.join(dir(), 'manual-used.json')
+function readManual(): Record<string, boolean> {
+  try {
+    return JSON.parse(fs.readFileSync(manualFile(), 'utf8')) as Record<string, boolean>
+  } catch {
+    return {}
+  }
+}
+export const wasManualUsed = (folderPath: string): boolean => readManual()[path.basename(folderPath)] === true
+export function markManualUsed(folderPath: string, used: boolean): void {
+  try {
+    const all = readManual()
+    if ((all[path.basename(folderPath)] === true) === used) return
+    if (used) all[path.basename(folderPath)] = true
+    else delete all[path.basename(folderPath)]
+    fs.mkdirSync(dir(), { recursive: true })
+    fs.writeFileSync(manualFile(), JSON.stringify(all))
+  } catch {
+    // 못 남겨도 괜찮다
+  }
+}
+
 export function markTunnelUsed(folderPath: string, used: boolean): void {
   try {
     const all = readUsed()

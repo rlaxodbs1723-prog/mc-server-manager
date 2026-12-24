@@ -141,7 +141,8 @@ export interface ServerInfo {
   relayKey?: string // 자체 중계(relay.ts)용 무작위 열쇠. 중계 서버에는 해시만 쓰인다
   domainWish?: string // 서버를 만들 때 정한 이름인데 주소를 못 만들었으면 (서버를 켤 때 다시 시도한다)
   // 서버 공유 중이면 중계 서버의 방 번호와 방장 열쇠, 친구(기기)별 권한, 아직 안 쓴 초대 코드(해시)별 권한
-  share?: { room: string; key: string; perms?: Record<string, SharePerm[]>; notify?: Record<string, boolean>; invitePerms?: Record<string, { perms: SharePerm[]; exp: number }> }
+  // open: 친구 공유를 켰는지 (false면 방은 방장 본인 폰 앱만 쓴다. 예전 버전이 만든 것은 값이 없고 켜진 것으로 본다)
+  share?: { room: string; key: string; open?: boolean; perms?: Record<string, SharePerm[]>; notify?: Record<string, boolean>; invitePerms?: Record<string, { perms: SharePerm[]; exp: number }> }
   folderPath: string
   createdAt: string
 }

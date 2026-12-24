@@ -83,6 +83,7 @@ export default function SetupWizard({ software, crossplay, existingNames, onClos
 
   const { tasks, startCreate } = useTasks()
   const [importWorld, setImportWorld] = useState<SaveWorld | null>(null)
+  const [worldWaiting, setWorldWaiting] = useState(false) // 맵·월드를 고르는 중
 
   const taken = new Set([...existingNames, ...tasks.filter((t) => t.status === 'running').map((t) => t.options?.name ?? '')].map(norm))
   const uniqueName = (base: string) => {
@@ -394,7 +395,7 @@ export default function SetupWizard({ software, crossplay, existingNames, onClos
               </div>
             ) : (
               <div className="wizard-world">
-                <WorldSource serverVersion={version} picked={importWorld} onChange={setImportWorld}>
+                <WorldSource serverVersion={version} picked={importWorld} onChange={setImportWorld} onWaiting={setWorldWaiting}>
                   <div className="reset-fields">
                     <div>
                       <div className="label">월드 종류</div>
@@ -432,7 +433,12 @@ export default function SetupWizard({ software, crossplay, existingNames, onClos
           <button className="btn" onClick={onClose}>
             취소
           </button>
-          <button className="btn primary" onClick={create} disabled={!step1Ok || domain.blocked}>
+          <button
+            className="btn primary"
+            onClick={create}
+            disabled={!step1Ok || domain.blocked || (!bedrock && worldWaiting)}
+            title={!bedrock && worldWaiting ? '가져올 월드를 고르거나 맵을 다 받은 뒤에 만들 수 있어요' : undefined}
+          >
             서버 만들기
           </button>
         </div>

@@ -3,11 +3,12 @@
 // 로그인은 "dev" 방식만 있다: 누르면 Discord·Google 없이 바로 시험 계정으로 로그인된다
 import http from 'http'
 import { WebSocketServer } from 'ws'
-import { createSession, handleAuth, verify } from './auth.mjs'
+import { createSession, handleAuth, ownRoom, verify } from './auth.mjs'
 import { onClose, onMessage } from './room.mjs'
 
 const PORT = Number(process.env.PORT) || 8788
 const rooms = new Map() // 방 번호 → { data: Map, sockets: Set }
+export const sentPush = [] // 시험용: 보낸 폰 푸시 알림
 const accounts = new Map() // 로그인 저장소
 
 const authStore = {
@@ -65,6 +66,12 @@ export function startDevRelay(port = PORT) {
       verify: async (session) => {
         const a = await verify(authStore, session)
         return a ? { id: a.id, name: a.name } : null
+      },
+      own: (acctId, on) => ownRoom(authStore, acctId, m[1], on),
+      // 시험용: 보낸 푸시를 모아 둔다 (sentPush). 토큰에 "Gone"이 들어 있으면 지운 폰처럼 답한다
+      push: async (messages) => {
+        sentPush.push(...messages)
+        return messages.map((x) => (x.to.includes('Gone') ? { status: 'error', details: { error: 'DeviceNotRegistered' } } : { status: 'ok' }))
       }
     }
     raw.on('message', (data) => {

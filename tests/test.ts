@@ -1208,7 +1208,11 @@ async function shareChecks(): Promise<void> {
       leaveShare(remotePath.slice('remote:'.length))
       expect(!remoteServers().some((s) => s.folderPath === remotePath), '목록에서 빠지지 않았어요')
       await stopSharing(dir)
-      expect(!readServerInfo(dir).share && !shareStatus(dir).sharing, '공유를 끄지 않았어요')
+      // 공유만 끄면 방은 남는다 (방장 본인 폰 앱이 쓴다). 친구 공유는 꺼지고 친구 권한·초대는 지워진다
+      const left = readServerInfo(dir).share
+      expect(!!left && left.open === false && !left.perms && !left.invitePerms && !shareStatus(dir).sharing, `공유를 끄지 않았어요: ${JSON.stringify(left)}`)
+      await stopSharing(dir, 'deleted')
+      expect(!readServerInfo(dir).share, '서버를 지울 때 방을 치우지 않았어요')
     } finally {
       for (const c of relay.clients) c.terminate()
       await new Promise((r) => relay.close(r))

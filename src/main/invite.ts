@@ -12,7 +12,7 @@ import path from 'path'
 import { domainProblem, refreshDomain, setDomainOffline } from './domain'
 import { originalPort } from './tempport'
 import { track, trackOnce } from './usage'
-import { closeAllTunnels, closeTunnel, linkTunnel, markPlayitOffered, markTunnelUsed, playitOfferDue, onTunnelHealth, openTunnel, tunnelLinked, wasTunnelUsed } from './tunnel'
+import { closeAllTunnels, closeTunnel, linkTunnel, markManualUsed, markPlayitOffered, markTunnelUsed, wasManualUsed, playitOfferDue, onTunnelHealth, openTunnel, tunnelLinked, wasTunnelUsed } from './tunnel'
 import { closeAllRelays, closeRelay, killLeftoverRelays, markRelayUsed, markVoiceRefused, onRelayHealth, openRelay, relayEnabled, RelayError, wasRelayUsed, wasVoiceRefused, lastRelayWay, type RelayKind } from './relay'
 
 const status = new Map<string, InviteStatus>() // 서버 폴더 -> 초대 상태
@@ -206,8 +206,19 @@ async function open(folderPath: string, name: string): Promise<void> {
     // 단, playit을 연결해 둔 자바 서버(Geyser 없음)는 playit 먼저 (중계 서버 트래픽 비용을 아낀다). 안 되면 아래 중계로
     // playit은 한 번만 시도한다 (승인 직후 실패했으면 또 하지 않고, 아래 중계가 안 돼도 다시 하지 않는다)
     let triedPlayit = false
+    let triedManual = false
+    const manualPossible = result.reason !== 'double-nat' // 공유기가 두 겹이면 직접 연 포트도 소용없다
+    // 지난번에 직접 열어 둔 포트로 접속된 서버는 playit 승인·중계보다 그 포트부터 확인한다 (서버가 다 켜질 때까지 기다린다)
+    if (manualPossible && wasManualUsed(folderPath)) {
+      triedManual = true
+      appLog(folderPath, '[앱] 공유기에서 직접 열어 둔 포트로 접속되는지 확인하고 있어요.')
+      const ip = await manualAddress(folderPath, port, bedrock)
+      if (openSeq.get(folderPath) !== seq || status.get(folderPath)?.state !== 'opening') return
+      if (ip) return openManual(folderPath, ip, port, lan, bedrock)
+      if (getState(folderPath) === 'running') markManualUsed(folderPath, false) // 서버가 켜졌는데도 안 됐으면 포트포워딩을 지운 것
+    }
     if (!bedrock) {
-      const asked = await askPlayitFirst(folderPath, port, lan, seq, result.message)
+      const asked = await askPlayitFirst(folderPath, port, lan, seq, result.message, manualPossible && !triedManual)
       if (asked === 'open') return
       triedPlayit = asked === 'failed'
     }
@@ -222,18 +233,9 @@ async function open(folderPath: string, name: string): Promise<void> {
     if (relayEnabled() && !bedrock && (await openViaRelay(folderPath, port, lan, seq, result.reason !== 'double-nat'))) return
     if (status.get(folderPath)?.state !== 'opening') return
     const useTunnelNow = tunnelLinked() && !bedrock && !triedPlayit // 배드락(새 방식)은 터널로 열 수 없다. 위에서 이미 해 봤으면 또 안 한다
-    const manualIp = result.reason === 'double-nat' || useTunnelNow ? null : await manualAddress(folderPath, port, bedrock)
+    const manualIp = !manualPossible || useTunnelNow || triedManual ? null : await manualAddress(folderPath, port, bedrock)
     if (status.get(folderPath)?.state !== 'opening') return
-    if (manualIp) {
-      track('net-manual') // 공유기에서 직접 열어 둔 포트로 밖에서 접속됨
-      trackOnce('reach')
-      markTunnelUsed(folderPath, false)
-      markRelayUsed(folderPath, false)
-      closeRelayUnlessVoice(folderPath)
-      set(folderPath, { state: 'open', address: withPort(manualIp, port, bedrock), lan, port })
-      void refreshDomain(folderPath).then((host) => setInviteDomain(folderPath, host ? domainAddress(host, port, bedrock) : undefined))
-      return
-    }
+    if (manualIp) return openManual(folderPath, manualIp, port, lan, bedrock)
     // 공유기로 못 열면, playit을 연결해 둔 사람은 터널로 연다
     if (useTunnelNow) return void (await openViaTunnel(folderPath, port, lan, result.message))
     track(`net-fail-${String(result.reason ?? 'unknown').replace(/[^a-z-]/g, '') || 'unknown'}`) // 공유기로 못 열고 터널도 못 쓴 이유 (double-nat 등)
@@ -366,6 +368,18 @@ function markUnreachable(folderPath: string, invite: Extract<InviteStatus, { sta
 
 // 직접 연 포트 확인: 내 공인 IP를 알아내고, 서버가 켜지면 바깥 인터넷에서 그 주소로 접속되는지 본다. 접속되면 IP, 아니면 null
 const MANUAL_WAIT_MS = 3 * 60 * 1000
+// 공유기에서 직접 열어 둔 포트로 밖에서 접속되는 게 확인됐을 때: 그 IP로 열고, 다음에 켤 때 playit 승인을 권하지 않게 기억한다
+function openManual(folderPath: string, ip: string, port: number, lan: string[], bedrock: boolean): void {
+  track('net-manual') // 공유기에서 직접 열어 둔 포트로 밖에서 접속됨
+  trackOnce('reach')
+  markManualUsed(folderPath, true)
+  markTunnelUsed(folderPath, false)
+  markRelayUsed(folderPath, false)
+  closeRelayUnlessVoice(folderPath)
+  set(folderPath, { state: 'open', address: withPort(ip, port, bedrock), lan, port })
+  void refreshDomain(folderPath).then((host) => setInviteDomain(folderPath, host ? domainAddress(host, port, bedrock) : undefined))
+}
+
 async function manualAddress(folderPath: string, port: number, bedrock: boolean, waiting: () => boolean = () => status.get(folderPath)?.state === 'opening'): Promise<string | null> {
   const ip = await publicIpFromWeb()
   if (!ip || isPrivate(ip)) return null
@@ -684,19 +698,31 @@ const playitFirst = (folderPath: string, port: number): boolean => tunnelLinked(
 // 화면에는 "playit 승인 기다리는 중"이 뜬다. 승인하면 playit 터널, 3분이 지나면 CubePanel 중계로 연다. 7일에 한 번만 권한다
 const OFFER_WAIT_MS = 3 * 60 * 1000
 // 'skip': 권하지 않았거나 승인 안 함 · 'open': 열렸거나 그사이 서버가 꺼짐 · 'failed': 승인했는데 playit으로 못 엶
-async function askPlayitFirst(folderPath: string, port: number, lan: string[], seq: number, cause: string): Promise<'skip' | 'open' | 'failed'> {
+// manual이면 승인을 기다리는 동안 직접 열어 둔 포트도 같이 확인해서, 접속되면 승인을 기다리지 않고 그 포트로 연다
+async function askPlayitFirst(folderPath: string, port: number, lan: string[], seq: number, cause: string, manual: boolean): Promise<'skip' | 'open' | 'failed'> {
   if (!playitOfferDue() || !playitFits(folderPath, port)) return 'skip'
   markPlayitOffered()
   track('net-playit-offer')
   set(folderPath, { state: 'opening', lan, playitWait: true })
   appLog(folderPath, '[앱] 공유기로 서버를 열지 못했어요. 브라우저에 뜬 playit 승인을 해 주면 playit 터널로 열어요. 3분 안에 승인하지 않으면 CubePanel 중계로 열어요.')
-  const linked = linkTunnel(OFFER_WAIT_MS).then(
+  const stop = new AbortController()
+  const linked = linkTunnel(OFFER_WAIT_MS, stop.signal).then(
     () => 'ok' as const,
     () => 'no' as const
   )
-  const r = await linked
-  track(r === 'ok' ? 'net-playit-offer-yes' : 'net-playit-offer-no')
+  const waiting = (): boolean => !stop.signal.aborted && openSeq.get(folderPath) === seq && status.get(folderPath)?.state === 'opening'
+  const direct = manual ? manualAddress(folderPath, port, false, waiting).catch(() => null) : Promise.resolve(null)
+  const viaManual = direct.then(async (ip): Promise<'ok' | 'no' | { ip: string }> => (ip ? { ip } : await linked))
+  const r = await Promise.race([linked, viaManual])
+  stop.abort() // 승인 기다리기와 직접 연 포트 확인 중 남은 쪽을 그만둔다
   if (openSeq.get(folderPath) !== seq || status.get(folderPath)?.state !== 'opening') return 'open' // 그사이 서버가 꺼졌다
+  if (typeof r === 'object') {
+    track('net-playit-offer-manual')
+    appLog(folderPath, '[앱] 공유기에서 직접 열어 둔 포트로 접속돼서 playit 없이 열었어요. 브라우저의 playit 창은 닫아도 돼요.')
+    openManual(folderPath, r.ip, port, lan, false)
+    return 'open'
+  }
+  track(r === 'ok' ? 'net-playit-offer-yes' : 'net-playit-offer-no')
   set(folderPath, { state: 'opening', lan })
   if (r !== 'ok') return 'skip'
   return (await openViaTunnel(folderPath, port, lan, cause, true)) ? 'open' : 'failed'
@@ -769,6 +795,7 @@ async function upgradeFromRelay(folderPath: string, port: number, lan: string[],
   closeRelay(folderPath)
   void dropRelayAdvertise(folderPath)
   markRelayUsed(folderPath, false)
+  markManualUsed(folderPath, true)
   track('net-manual')
   set(folderPath, { state: 'open', address: withPort(ip, port), lan, port })
   void refreshDomain(folderPath).then((h) => setInviteDomain(folderPath, h ? domainAddress(h, port) : undefined))

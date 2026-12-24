@@ -200,6 +200,8 @@ export async function handleAuth(req, { store, providers, base, adminKey = '', n
   const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer /, '')
   const who = await verify(store, token, now)
   if (path === 'me' && req.method === 'GET') return who ? json({ account: pub(who) }) : json({ error: 'login' }, 401)
+  // 내 서버: 이 계정으로 방장 노릇을 하는 방 번호들 (폰 앱이 공유 코드 없이 내 컴퓨터 서버를 띄운다)
+  if (path === 'rooms' && req.method === 'GET') return who ? json({ rooms: (await store.get(`own:${who.id}`)) ?? [] }) : json({ error: 'login' }, 401)
   if (path === 'logout' && req.method === 'POST') {
     if (who) await dropSession(store, who, await hash(token))
     return json({ ok: true })
@@ -209,6 +211,7 @@ export async function handleAuth(req, { store, providers, base, adminKey = '', n
     if (!who) return json({ error: 'login' }, 401)
     for (const sh of who.sessions ?? []) await store.delete(`ss:${sh}`)
     await store.delete(`acct:${who.id}`)
+    await store.delete(`own:${who.id}`)
     return json({ ok: true })
   }
   return json({ error: 'not found' }, 404)
@@ -230,6 +233,16 @@ export async function verify(store, token, now = () => Date.now()) {
   // 마지막으로 쓴 때(하루에 한 번만 적는다): 관리자 통계의 "최근에 쓴 계정"·재방문 비율 계산용 (이름·이메일은 안 건드린다)
   if (!acct.seen || now() - acct.seen > SEEN_EVERY_MS) await store.put(`acct:${ss.acct}`, { ...acct, seen: now() })
   return acct
+}
+
+// 방(ShareRoom)이 부른다: 이 방을 계정의 "내 서버" 목록에 넣거나 뺀다 (방 번호만 적는다. 많아도 300개까지)
+export async function ownRoom(store, acctId, room, on) {
+  if (typeof acctId !== 'string' || !isHex(room, 32)) return
+  const key = `own:${acctId}`
+  const list = ((await store.get(key)) ?? []).filter((r) => r !== room)
+  if (on) list.push(room)
+  if (list.length) await store.put(key, list.slice(-300))
+  else await store.delete(key)
 }
 
 // 시험·개발용: 계정과 세션을 바로 만든다
