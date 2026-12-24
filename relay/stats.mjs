@@ -220,10 +220,14 @@ async function serversFromDb(db) {
   return { online: row?.online ?? 0, records: row?.records ?? 0, day: row?.day ?? 0, week: row?.week ?? 0, mix: mix && { total: mix.total ?? 0, tunnel: mix.tunnel ?? 0, relay: mix.relay ?? 0, bedrock: mix.bedrock ?? 0, custom: mix.custom ?? 0, owners: mix.owners ?? 0, old7: mix.old7 ?? 0, kept7: mix.kept7 ?? 0, old30: mix.old30 ?? 0, kept30: mix.kept30 ?? 0 } }
 }
 
+// 이 시각까지만 비밀번호 없이 볼 수 있다 (운영자가 잠시 열어 둔 것). 지나면 저절로 다시 잠긴다
+const OPEN_UNTIL = Date.parse('2026-12-24T18:12:00Z')
+
 export async function handleStatsData(req, env) {
   const pw = String(env.STATS_PASSWORD ?? '').trim()
   const given = req.headers.get('x-stats-key') ?? ''
-  if (!pw || !given || !(await sameText(given, pw))) return new Response('unauthorized', { status: 401, headers: { 'Cache-Control': 'no-store' } })
+  const open = Date.now() < OPEN_UNTIL
+  if (!open && (!pw || !given || !(await sameText(given, pw)))) return new Response('unauthorized', { status: 401, headers: { 'Cache-Control': 'no-store' } })
   // 매일 기록(GitHub Actions, stats-data 가지): 다운로드 기록과 날짜별 숫자 모음. 없으면 옛 위치(main)의 다운로드 기록만 쓴다
   const raw = (branch, file) => fetch(`https://raw.githubusercontent.com/${REPO}/${branch}/${file}`).then((r) => (r.ok ? r.text() : '')).catch(() => '')
   const [csvNew, csvOld, dailyText] = await Promise.all([raw('stats-data', 'downloads.csv'), raw('main', 'stats/downloads.csv'), raw('stats-data', 'daily.json')])
