@@ -3,8 +3,8 @@
 // 로그인은 "dev" 방식만 있다: 누르면 Discord·Google 없이 바로 시험 계정으로 로그인된다
 import http from 'http'
 import { WebSocketServer } from 'ws'
-import { createSession, handleAuth, ownRoom, verify } from './auth.mjs'
-import { onClose, onMessage } from './room.mjs'
+import { createSession, guestRoom, handleAuth, ownRoom, verify } from './auth.mjs'
+import { forgetAccount, onClose, onMessage } from './room.mjs'
 
 const PORT = Number(process.env.PORT) || 8788
 const rooms = new Map() // 방 번호 → { data: Map, sockets: Set }
@@ -29,6 +29,29 @@ const providers = {
 // 시험에서 쓰는 세션 바로 만들기
 export const devSession = (name) => createSession(authStore, { provider: 'dev', id: name, name })
 
+// 방 하나의 환경 (worker.mjs의 ShareRoom.room()과 같은 일)
+function roomEnv(id) {
+  const room = rooms.get(id)
+  return {
+    store: { get: async (k) => room.data.get(k), put: async (k, v) => void room.data.set(k, structuredClone(v)), delete: async (k) => void room.data.delete(k) },
+    sockets: () => [...room.sockets],
+    now: () => Date.now(),
+    verify: async (session) => {
+      const a = await verify(authStore, session)
+      return a ? { id: a.id, name: a.name } : null
+    },
+    own: (acctId, on) => ownRoom(authStore, acctId, id, on),
+    guest: (acctId) => guestRoom(authStore, acctId, id),
+    // 시험용: 보낸 푸시를 모아 둔다 (sentPush). 토큰에 "Gone"이 들어 있으면 지운 폰처럼 답한다
+    push: async (messages) => {
+      sentPush.push(...messages)
+      return messages.map((x) => (x.to.includes('Gone') ? { status: 'error', details: { error: 'DeviceNotRegistered' } } : { status: 'ok' }))
+    }
+  }
+}
+// 시험용: 방에 저장된 것 전부 (남은 기록이 없는지 보려고)
+export const roomData = (id) => Object.fromEntries(rooms.get(id)?.data ?? [])
+
 export function startDevRelay(port = PORT) {
   const server = http.createServer(async (req, res) => {
     if (!req.url?.startsWith('/api/auth/')) {
@@ -39,7 +62,7 @@ export function startDevRelay(port = PORT) {
     for await (const c of req) chunks.push(c)
     const body = chunks.length ? Buffer.concat(chunks) : undefined
     const base = `http://localhost:${port}`
-    const out = await handleAuth(new Request(base + req.url, { method: req.method, headers: req.headers, body }), { store: authStore, providers, base, adminKey: 'dev-admin-key' })
+    const out = await handleAuth(new Request(base + req.url, { method: req.method, headers: req.headers, body }), { store: authStore, providers, base, adminKey: 'dev-admin-key', forget: async (id, acctId) => rooms.get(id) && forgetAccount(roomEnv(id), acctId) })
     res.writeHead(out.status, Object.fromEntries(out.headers))
     res.end(Buffer.from(await out.arrayBuffer()))
   })
@@ -59,21 +82,7 @@ export function startDevRelay(port = PORT) {
       setAttach: (obj) => (attach = obj)
     }
     room.sockets.add(ws)
-    const env = {
-      store: { get: async (k) => room.data.get(k), put: async (k, v) => void room.data.set(k, structuredClone(v)), delete: async (k) => void room.data.delete(k) },
-      sockets: () => [...room.sockets],
-      now: () => Date.now(),
-      verify: async (session) => {
-        const a = await verify(authStore, session)
-        return a ? { id: a.id, name: a.name } : null
-      },
-      own: (acctId, on) => ownRoom(authStore, acctId, m[1], on),
-      // 시험용: 보낸 푸시를 모아 둔다 (sentPush). 토큰에 "Gone"이 들어 있으면 지운 폰처럼 답한다
-      push: async (messages) => {
-        sentPush.push(...messages)
-        return messages.map((x) => (x.to.includes('Gone') ? { status: 'error', details: { error: 'DeviceNotRegistered' } } : { status: 'ok' }))
-      }
-    }
+    const env = roomEnv(m[1])
     raw.on('message', (data) => {
       const text = data.toString()
       if (text.length > 256_000) return raw.close(1009, 'too big') // 실제 중계 서버(worker.mjs)와 같은 한도

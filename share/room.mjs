@@ -29,6 +29,7 @@ const cleanName = (s) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice
 // env: { store: { get(k), put(k, v), delete(k) } (await 가능), sockets(): 붙어 있는 소켓들, now(): 시각,
 //        verify(session): 로그인한 계정 { id, name } 또는 null,
 //        own(acctId, on): (있으면) 이 방을 그 계정의 "내 서버" 목록에 넣고/뺀다,
+//        guest(acctId): (있으면) 이 방을 그 계정의 "공유받은 서버" 목록에 넣는다 (계정을 지울 때 이 방의 기록도 지우려고),
 //        push(messages): (있으면) 폰 푸시 알림을 보내고 Expo의 답(tickets)을 돌려준다 }
 // 폰 푸시 알림: 폰 앱이 { t: 'push-token', token }으로 Expo 푸시 토큰을 맡겨 두면, 방장이 { t: 'push', title, body, skip }을
 // 보낼 때 그 순간 방에 붙어 있지 않은 폰에만 보낸다 (붙어 있는 폰은 앱이 직접 알린다). skip: 알림을 끈 친구 기기들
@@ -64,6 +65,34 @@ const clients = (env) => env.sockets().filter((s) => s.attach?.as === 'client')
 const sendHost = (env, obj) => hostSocket(env)?.send(obj)
 function broadcast(env, obj) {
   for (const s of clients(env)) s.send(obj)
+}
+
+// 계정의 "공유받은 서버" 목록에 이 방을 한 번만 적는다. 실패하면 다음에 붙을 때 다시 한다 (들어오는 것은 막지 않는다)
+async function listGuest(env, d) {
+  if (!env.guest || d.listed) return
+  try {
+    await env.guest(d.acct)
+    d.listed = true
+  } catch {
+    // 다음에 다시
+  }
+}
+
+// 계정을 지웠다: 이 방에 남은 그 계정의 기록(친구 기기·이름·푸시 토큰, 방장이면 방장 계정)을 지우고 연결을 닫는다
+export async function forgetAccount(env, acctId) {
+  const devices = (await env.store.get('devices')) ?? {}
+  const mine = Object.keys(devices).filter((id) => devices[id].acct === acctId)
+  for (const id of mine) delete devices[id]
+  if (mine.length) await env.store.put('devices', devices)
+  await dropPush(env, [...mine, `acct:${acctId}`])
+  const host = (await env.store.get('hostAcct')) === acctId
+  if (host) await env.store.delete('hostAcct')
+  if ((await env.store.get('ownedBy')) === acctId) await env.store.delete('ownedBy')
+  for (const s of env.sockets()) {
+    const a = s.attach
+    if ((host && a?.as === 'host') || (a?.as === 'client' && (a.acct === acctId || mine.includes(a.device)))) s.close(4010, 'login')
+  }
+  if (mine.length && !host) sendHost(env, { t: 'devices', list: await deviceList(env) })
 }
 
 async function auth(env, ws, msg) {
@@ -117,6 +146,7 @@ async function auth(env, ws, msg) {
     const device = randomHex(8)
     const token = randomHex(32)
     devices[device] = { tokenHash: await sha256(token), role: inv.role, name: cleanName(acct.name), pc: cleanName(msg.name), acct: acct.id, added: env.now() }
+    await listGuest(env, devices[device])
     await env.store.put('devices', devices)
     ws.setAttach({ as: 'client', device, role: inv.role })
     ws.send({ t: 'ok', as: 'client', token, device, role: inv.role })
@@ -135,8 +165,9 @@ async function auth(env, ws, msg) {
     const d = devices[device]
     // 기기 열쇠는 처음 들어온 계정만 쓸 수 있다 (열쇠를 남에게 넘겨도 못 쓴다)
     if (d.acct && d.acct !== acct.id) return ws.close(4011, 'other account')
-    if (!d.acct || d.name !== cleanName(acct.name)) {
+    if (!d.acct || d.name !== cleanName(acct.name) || (env.guest && !d.listed)) {
       Object.assign(d, { acct: acct.id, name: cleanName(acct.name) })
+      await listGuest(env, d)
       await env.store.put('devices', devices)
     }
     const role = d.role
@@ -197,6 +228,7 @@ async function fromHost(env, ws, msg) {
       const listed = await env.store.get('ownedBy')
       if (listed && env.own) await env.own(listed, false)
       await env.store.delete('ownedBy')
+      await env.store.delete('hostAcct') // 방장이 다시 붙으면 새로 적는다
     }
     const old = (await env.store.get('devices')) ?? {}
     if (why === 'deleted') await env.store.delete('push')

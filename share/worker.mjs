@@ -3,8 +3,8 @@
 // 웹소켓 잠자기(hibernation)를 써서, 아무도 말하지 않는 동안은 요금이 들지 않는다
 // 로그인: https://cubepanel.kr/api/auth/* (규칙은 auth.mjs). 계정은 Auth Durable Object 하나에 모아 둔다
 import { DurableObject } from 'cloudflare:workers'
-import { handleAuth, ownRoom, realProviders, verify } from './auth.mjs'
-import { onClose, onMessage } from './room.mjs'
+import { guestRoom, handleAuth, ownRoom, realProviders, verify } from './auth.mjs'
+import { forgetAccount, onClose, onMessage } from './room.mjs'
 
 const ROOM_RE = /^\/api\/share\/([0-9a-f]{32})$/
 
@@ -31,7 +31,7 @@ export class Auth extends DurableObject {
   }
 
   async fetch(req) {
-    return handleAuth(req, { store: this.store(), providers: realProviders(this.env), base: new URL(req.url).origin, adminKey: this.env.ADMIN_KEY ?? '' })
+    return handleAuth(req, { store: this.store(), providers: realProviders(this.env), base: new URL(req.url).origin, adminKey: this.env.ADMIN_KEY ?? '', forget: (room, acctId) => this.env.ROOMS.get(this.env.ROOMS.idFromName(room)).forget(acctId) })
   }
 
   // 방(ShareRoom)이 부른다: 세션 토큰 → { id, name } 또는 null
@@ -44,6 +44,11 @@ export class Auth extends DurableObject {
   async own(acctId, room, on) {
     await ownRoom(this.store(), acctId, room, on)
   }
+
+  // 방(ShareRoom)이 부른다: "공유받은 서버" 목록에 넣기
+  async guest(acctId, room) {
+    await guestRoom(this.store(), acctId, room)
+  }
 }
 
 export class ShareRoom extends DurableObject {
@@ -54,6 +59,11 @@ export class ShareRoom extends DurableObject {
     const pair = new WebSocketPair()
     this.ctx.acceptWebSocket(pair[1])
     return new Response(null, { status: 101, webSocket: pair[0] })
+  }
+
+  // 로그인 쪽(Auth)이 부른다: 지운 계정의 기록을 이 방에서 지운다
+  async forget(acctId) {
+    await forgetAccount(this.room(), acctId)
   }
 
   // (이름을 env로 하면 Durable Object가 원래 갖고 있는 this.env(설정 값)와 겹쳐서 덮어써진다)
@@ -72,6 +82,10 @@ export class ShareRoom extends DurableObject {
           body: JSON.stringify(messages)
         })
         return (await res.json())?.data ?? null
+      },
+      guest: async (acctId) => {
+        const room = await storage.get('roomId')
+        if (room) await authStub(this.env).guest(acctId, room)
       },
       own: async (acctId, on) => {
         const room = await storage.get('roomId')

@@ -1,6 +1,6 @@
 // 서버 공유 방 규칙 시험: 진짜 웹소켓으로 시험용 중계(dev-relay.mjs)에 방장·친구를 붙여 본다
 // 실행: node tests/share-room.mjs  (npm test가 같이 돌린다)
-import { devSession, sentPush, startDevRelay } from '../share/dev-relay.mjs'
+import { devSession, roomData, sentPush, startDevRelay } from '../share/dev-relay.mjs'
 import { sha256 } from '../share/room.mjs'
 
 const PORT = 18788
@@ -250,10 +250,58 @@ try {
   // 서버를 지우면 방장 본인도 끊기고 내 서버 목록에서 빠진다
   expect((await mineAgain.next((m) => m.t === 'closed')).code === 4003, '서버를 지웠는데 방장 본인 연결이 남았어요')
   expect(!(await myRooms(hostS)).includes(room), '지운 서버가 내 서버 목록에 남았어요')
+  expect(!JSON.stringify(roomData(room)).includes('dev:'), '지운 서버의 방에 계정 번호가 남았어요')
   const mine2 = connect()
   await mine2.open
   mine2.send({ t: 'auth', as: 'owner', session: hostS })
   expect((await mine2.next()).code === 4003, '지운 서버에 방장 본인으로 다시 들어왔어요')
+
+  // 계정을 지우면 공유받은 방에 남은 이름·계정 번호·푸시 토큰도 지워지고, 다른 친구 기록은 그대로다
+  {
+    const del = (s) => fetch(`http://localhost:${PORT}/api/auth/delete`, { method: 'POST', headers: { Authorization: `Bearer ${s}` } })
+    const byeS = await devSession('지울 사람')
+    const bye = await joinAs('지울 폰', byeS)
+    const keep = await joinAs('남을 폰', otherS)
+    bye.fr.send({ t: 'push-token', token: 'ExponentPushToken[byeAAAAAAAAAA]' })
+    await sleep(100)
+    expect(JSON.stringify(roomData(room)).includes('dev:지울 사람'), '시험 준비가 안 됐어요: 친구 기록이 없어요')
+    // 방에 붙어 있지 않아도 지워진다
+    bye.fr.close()
+    await sleep(100)
+    expect((await del(byeS)).status === 200, '계정을 지우지 못했어요')
+    const left = JSON.stringify(roomData(room))
+    expect(!left.includes('지울 사람') && !left.includes('byeAAAA'), `계정을 지웠는데 방에 기록이 남았어요: ${left}`)
+    expect(left.includes('dev:남'), '다른 친구 기록까지 지웠어요')
+    host2.send({ t: 'ev', e: { type: 'test-alive' } })
+    expect((await keep.fr.next((m) => m.t === 'ev' && m.e?.type === 'test-alive')).t === 'ev', '다른 친구 연결이 끊겼어요')
+    // 예전에 들어와서 목록에 안 적힌 친구도, 다시 붙으면 적힌다
+    const oldS = await devSession('옛 친구')
+    const old = await joinAs('옛 폰', oldS)
+    const d = roomData(room).devices
+    for (const x of Object.values(d)) if (x.acct === 'dev:옛 친구') delete x.listed
+    const again3 = connect()
+    await again3.open
+    again3.send({ t: 'auth', as: 'client', token: old.ok.token, session: oldS })
+    await again3.next((m) => m.t === 'ok')
+    expect(Object.values(roomData(room).devices).some((x) => x.acct === 'dev:옛 친구' && x.listed), '옛 친구가 목록에 안 적혔어요')
+    await del(oldS)
+    expect((await again3.next((m) => m.t === 'closed')).code === 4010, '계정을 지웠는데 연결이 남았어요')
+    // 방장이 계정을 지우면 방장 계정 기록도 지워지고, 다시 로그인하면 같은 방을 그대로 쓴다
+    const host4 = connect()
+    await host4.open
+    host4.send({ t: 'auth', as: 'host', key: hostKey, session: hostS })
+    await host4.next((m) => m.t === 'ok')
+    expect(JSON.stringify(roomData(room)).includes('dev:방장'), '시험 준비가 안 됐어요: 방장 기록이 없어요')
+    await del(hostS)
+    expect((await host4.next((m) => m.t === 'closed')).code === 4010, '방장이 계정을 지웠는데 연결이 남았어요')
+    expect(!JSON.stringify(roomData(room)).includes('dev:방장'), '방장 계정 기록이 남았어요')
+    const hostNew = await devSession('방장')
+    const host3 = connect()
+    await host3.open
+    host3.send({ t: 'auth', as: 'host', key: hostKey, session: hostNew })
+    expect((await host3.next((m) => m.t === 'ok')).as === 'host' && (await myRooms(hostNew)).includes(room), '다시 로그인한 방장이 방을 못 써요')
+    host3.close()
+  }
 
   // 인증 없이 다른 메시지를 먼저 보내면 끊는다
   const rude = connect()

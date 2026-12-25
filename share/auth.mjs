@@ -11,6 +11,7 @@
 // 비밀 값(세션 토큰·한 번 쓰는 코드)은 해시만 저장한다. 비밀번호는 받지 않는다 (로그인은 Discord·Google 화면에서 한다)
 //
 // 저장소 키: acct:<provider>:<id> 계정 · ss:<hash> 세션 · st:<state> 로그인 진행 중 · oc:<hash> 한 번 쓰는 코드 · pl:<hash> 폰 앱이 가져갈 로그인 결과
+//            own:<계정> 내 서버의 방 번호들 · in:<계정> 공유받은 서버의 방 번호들
 
 const SESSION_MS = 30 * 86400_000
 const STATE_MS = 10 * 60_000
@@ -73,8 +74,9 @@ async function getJson(url, token) {
 
 // store: { get(k), put(k, v), delete(k), list(prefix) → Map } (await 가능)
 // base: 이 중계의 바깥 주소 (예: https://cubepanel.kr)
+// forget(room, acctId): 계정을 지울 때 그 방에 남은 그 계정의 기록을 지운다 (room.mjs forgetAccount)
 // adminKey: 관리자 통계(/api/auth/stats)를 여는 비밀 값 (없으면 통계는 닫혀 있다)
-export async function handleAuth(req, { store, providers, base, adminKey = '', now = () => Date.now() }) {
+export async function handleAuth(req, { store, providers, base, adminKey = '', forget, now = () => Date.now() }) {
   const url = new URL(req.url)
   const path = url.pathname.replace(/^\/api\/auth\//, '')
 
@@ -207,11 +209,14 @@ export async function handleAuth(req, { store, providers, base, adminKey = '', n
     return json({ ok: true })
   }
   if (path === 'delete' && req.method === 'POST') {
-    // 계정 지우기: 계정과 모든 기기의 로그인을 바로 지운다
+    // 계정 지우기: 계정과 모든 기기의 로그인을 바로 지우고, 내 서버·공유받은 서버의 방에 남은 기록도 지운다
     if (!who) return json({ error: 'login' }, 401)
     for (const sh of who.sessions ?? []) await store.delete(`ss:${sh}`)
     await store.delete(`acct:${who.id}`)
+    const rooms = new Set([...((await store.get(`own:${who.id}`)) ?? []), ...((await store.get(`in:${who.id}`)) ?? [])])
     await store.delete(`own:${who.id}`)
+    await store.delete(`in:${who.id}`)
+    if (forget) await Promise.all([...rooms].map((r) => forget(r, who.id).catch(() => forget(r, who.id)).catch(() => undefined)))
     return json({ ok: true })
   }
   return json({ error: 'not found' }, 404)
@@ -243,6 +248,13 @@ export async function ownRoom(store, acctId, room, on) {
   if (on) list.push(room)
   if (list.length) await store.put(key, list.slice(-300))
   else await store.delete(key)
+}
+
+// 방(ShareRoom)이 부른다: 이 방을 계정의 "공유받은 서버" 목록에 넣는다. 계정을 지울 때만 쓴다 (이미 나간 방이 남아 있어도 괜찮다)
+export async function guestRoom(store, acctId, room) {
+  if (typeof acctId !== 'string' || !isHex(room, 32)) return
+  const list = (await store.get(`in:${acctId}`)) ?? []
+  if (!list.includes(room)) await store.put(`in:${acctId}`, [...list, room].slice(-300))
 }
 
 // 시험·개발용: 계정과 세션을 바로 만든다
