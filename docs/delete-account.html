@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>계정 삭제 - MC CubePanel</title>
+<meta name="description" content="CubePanel 계정과 저장된 정보를 지우는 방법이에요. Delete your CubePanel account and data." />
+<link rel="canonical" href="https://cubepanel.kr/delete-account" />
+<link rel="icon" href="favicon.ico" sizes="any" />
+<link rel="icon" href="icon.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css" />
+<style>
+  :root {
+    --bg: #101013; --surface: #1b1d23; --line: #2d313a;
+    --text: #f2f3f5; --text-2: #b0b6c0; --text-3: #7d8591; --primary: #3182f6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: 'Pretendard Variable', Pretendard, system-ui, 'Malgun Gothic', sans-serif; line-height: 1.75; -webkit-font-smoothing: antialiased; }
+  a { color: var(--primary); }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 0 20px; }
+  header { border-bottom: 1px solid var(--line); }
+  header .wrap { display: flex; align-items: center; gap: 10px; height: 60px; }
+  header a { color: var(--text); text-decoration: none; display: flex; align-items: center; gap: 10px; font-weight: 700; }
+  header img { width: 28px; height: 28px; }
+  main { padding: 40px 0 64px; }
+  h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: -0.02em; }
+  .date { color: var(--text-3); font-size: 14px; margin: 0 0 32px; }
+  h2 { font-size: 19px; margin: 40px 0 10px; }
+  h3 { font-size: 16px; margin: 24px 0 6px; color: var(--text); }
+  p, li { color: var(--text-2); font-size: 15px; }
+  ul { padding-left: 20px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0; }
+  th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--line); color: var(--text-2); vertical-align: top; }
+  th { color: var(--text); font-weight: 600; }
+  .box { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .scroll { overflow-x: auto; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 56px 0 0; }
+  footer { color: var(--text-3); font-size: 13px; padding: 24px 0 48px; }
+  button { font: inherit; font-size: 15px; font-weight: 600; min-height: 46px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--line); background: #262932; color: var(--text); cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.danger { background: #e5484d; border-color: transparent; color: #fff; }
+  .btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  #msg { margin: 0; color: var(--text); }
+</style>
+</head>
+<body>
+<header><div class="wrap"><a href="/"><img src="icon.svg" alt="" />MC CubePanel</a></div></header>
+<main class="wrap">
+  <h1>계정 삭제</h1>
+  <p class="date">컴퓨터 앱 MC CubePanel과 폰 앱 CubePanel에서 같이 쓰는 계정이에요. (Delete account · English below)</p>
+
+  <div class="box">
+    <p id="msg" role="status" aria-live="polite">지울 계정으로 로그인해 주세요. 로그인한 뒤에 한 번 더 물어봐요.</p>
+    <div class="btns" id="btns"></div>
+    <noscript><p>이 페이지는 자바스크립트를 켜야 쓸 수 있어요. 앱 안에서도 지울 수 있어요.</p></noscript>
+  </div>
+
+  <h2>앱에서 지우기</h2>
+  <ul>
+    <li><b>폰 앱</b>: 오른쪽 위 설정 → 계정 삭제</li>
+    <li><b>컴퓨터 앱</b>: 왼쪽 아래 프로필 → 계정 지우기</li>
+  </ul>
+
+  <h2>바로 지워지는 것</h2>
+  <ul>
+    <li>계정 고유 번호, 표시 이름, 프로필 사진 주소, 이메일 주소, 가입한 때와 마지막으로 쓴 때</li>
+    <li>모든 기기의 로그인</li>
+    <li>계정에 묶인 "내 서버" 목록</li>
+  </ul>
+
+  <h2>따로 지워야 하는 것</h2>
+  <ul>
+    <li><b>공유받은 서버의 기록</b>(표시 이름, 계정 고유 번호): 폰 앱에서 계정을 지우면 그때 연결돼 있던 서버에서는 함께 지워져요. 이 페이지나 컴퓨터 앱에서 지울 때는 먼저 앱에서 그 서버를 목록에서 빼 주세요. 방장이 공유를 끝내거나 기기를 내보내도 지워져요.</li>
+    <li><b>내 컴퓨터의 서버와 월드 파일</b>: 내 컴퓨터에만 있어서 그대로 남아요. 필요 없으면 직접 지워 주세요.</li>
+    <li><b>이름 주소, 버그 제보</b>: 계정과 연결되지 않은 정보예요. 보관 기간은 <a href="/privacy">개인정보 처리방침</a>에 있어요.</li>
+  </ul>
+
+  <p>지우는 데 문제가 있으면 <a href="mailto:ora1ph1983@gmail.com">ora1ph1983@gmail.com</a>으로 알려 주세요.</p>
+
+  <hr />
+  <div lang="en">
+    <h2>Delete your CubePanel account</h2>
+    <p>This account is shared by the MC CubePanel desktop app and the CubePanel phone app. Sign in with the buttons above and confirm to delete it here, or use Settings → 계정 삭제 in the phone app.</p>
+    <ul>
+      <li><b>Deleted immediately</b>: account ID, display name, profile picture URL, email address, sign-up and last-used times, sign-ins on every device, and your server list.</li>
+      <li><b>Servers shared with you</b>: your display name and account ID stay with that server's share until you remove the server from your list, or its owner ends sharing or removes your device. Deleting from the phone app also removes them from servers connected at that moment.</li>
+      <li><b>Not affected</b>: servers and worlds stored on your own computer.</li>
+    </ul>
+    <p>Need help? Email <a href="mailto:ora1ph1983@gmail.com">ora1ph1983@gmail.com</a>.</p>
+  </div>
+</main>
+<footer><div class="wrap">MC CubePanel · <a href="/privacy">개인정보 처리방침</a> · <a href="/">cubepanel.kr</a></div></footer>
+<script>
+  // 폰 앱과 같은 로그인(share/auth.mjs의 mobile=1): 새 창에서 로그인하고, 맡겨진 결과를 가져온다. 토큰은 저장하지 않는다.
+  // 새 창 대신 같은 탭에서 열리는 브라우저(앱 안의 브라우저 등)도 있어서, 로그인 진행 값만 이 탭에 잠깐 적어 두고 되돌아오면 이어서 한다
+  const API = '/api/auth/'
+  const NAME = { discord: 'Discord', google: 'Google', dev: '시험 계정' }
+  const msg = document.getElementById('msg')
+  const btns = document.getElementById('btns')
+  const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+  const random = () => hex(crypto.getRandomValues(new Uint8Array(32)))
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  let run = 0 // 새로 누르면 앞의 기다림을 멈춘다
+
+  function show(text, list) {
+    msg.textContent = text
+    btns.replaceChildren(
+      ...list.map(([label, fn, danger]) => {
+        const b = document.createElement('button')
+        b.textContent = label
+        if (danger) b.className = 'danger'
+        b.onclick = fn
+        return b
+      })
+    )
+  }
+
+  async function start(text) {
+    run++
+    show(text, [])
+    try {
+      const res = await fetch(API + 'providers')
+      if (!res.ok) throw 0
+      const { providers } = await res.json()
+      // 창은 누르는 순간 열어야 막히지 않으므로 필요한 값을 미리 만들어 둔다
+      const ready = await Promise.all(
+        providers.map(async (p) => {
+          const verifier = random()
+          const challenge = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))
+          return { p, verifier, challenge, poll: random() }
+        })
+      )
+      show(text, ready.map((x) => [`${NAME[x.p] ?? x.p}로 로그인`, () => login(x)]))
+    } catch {
+      show('로그인 서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.', [['다시 시도', () => start(text)]])
+    }
+  }
+
+  async function login({ p, verifier, challenge, poll }) {
+    sessionStorage.setItem('pending', JSON.stringify({ verifier, poll, at: Date.now() }))
+    const win = window.open(`${API}${p}/start?mobile=1&poll=${poll}&challenge=${challenge}`, '_blank')
+    if (!win) return start('로그인 창이 막혔어요. 브라우저에서 팝업을 허용하고 다시 눌러 주세요.')
+    await finish(verifier, poll, win)
+  }
+
+  async function finish(verifier, poll, win) {
+    const me = ++run
+    show('로그인을 기다리고 있어요. 로그인 창에서 마친 뒤 이 페이지로 돌아와 주세요.', [['처음으로', () => { sessionStorage.removeItem('pending'); start('지울 계정으로 로그인해 주세요.') }]])
+    const until = Date.now() + 10 * 60_000
+    let got
+    while (!got && Date.now() < until) {
+      await sleep(1500)
+      if (me !== run) return
+      const body = await fetch(`${API}poll?id=${poll}`).then((r) => r.json()).catch(() => ({ wait: true }))
+      if (!body.wait) got = body
+    }
+    if (me !== run) return
+    try {
+      win?.close()
+    } catch {
+      // 사용자가 직접 닫는다
+    }
+    sessionStorage.removeItem('pending')
+    const res = got?.c ? await fetch(API + 'token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ c: got.c, verifier }) }).catch(() => null) : null
+    if (!res?.ok) return start('로그인하지 못했어요. 다시 시도해 주세요.')
+    const { token, account } = await res.json()
+    ask(token, account)
+  }
+
+  const post = (path, token) => fetch(API + path, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => null)
+
+  function ask(token, account) {
+    show(`${account.name} (${NAME[account.provider] ?? account.provider}) 계정을 지울까요? 바로 지워지고 되돌릴 수 없어요.`, [
+      ['취소', () => { post('logout', token); start('취소했어요. 계정은 그대로 있어요.') }],
+      ['계정 삭제', async () => {
+        show('지우는 중이에요…', [])
+        const res = await post('delete', token)
+        if (res && (res.ok || res.status === 401)) show('계정을 지웠어요. 모든 기기에서 로그아웃돼요.', [])
+        else {
+          ask(token, account)
+          msg.textContent = '지우지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.'
+        }
+      }, true]
+    ])
+  }
+
+  // 로그인하고 되돌아왔으면 이어서 한다 (뒤로 가기로 예전 화면이 그대로 되살아나면 새로 연다)
+  addEventListener('pageshow', (e) => e.persisted && location.reload())
+  const pending = JSON.parse(sessionStorage.getItem('pending') ?? 'null')
+  if (pending && Date.now() - pending.at < 10 * 60_000) finish(pending.verifier, pending.poll)
+  else start(msg.textContent)
+</script>
+</body>
+</html>
