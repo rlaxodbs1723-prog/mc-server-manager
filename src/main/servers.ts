@@ -34,13 +34,13 @@ import { installModpack } from './modpack'
 import { checkImportFolder, copyServerFolder } from './importserver'
 import { getServerIcon, setServerIconFrom } from './icon'
 import { notify } from './notify'
-import { analyzeCrash, analyzeJoinFailure } from './crash'
+import { analyzeCrash, analyzeJoinFailure, missingWorldMods } from './crash'
 import { applyOffSuggestions, offSuggestions, suggestFromCrash } from './mods'
 import { attachNeededBy } from './preflight'
 import { applyTempPort, originalPort, restorePort, setOriginalPort, TEMP_PORT_FILE } from './tempport'
 import { discordAutoFix } from './discord'
 import { readYamlValue, writeYamlValue } from './yamlvalue'
-import { appLog, emitEvent, forgetLastLog, getPlayers, getStartedAt, getState, serverPort, isEulaAccepted, onCrash, onJoinError, onServerEvent, onWorldError, portFree, startServer } from './runner'
+import { appLog, emitEvent, forgetLastLog, getPlayers, getStartedAt, getState, serverPort, isEulaAccepted, onCrash, onJoinError, onMissingMods, onServerEvent, onWorldError, portFree, startServer } from './runner'
 
 const INFO_FILE = 'server-manager.json' // 서버 폴더마다 앱이 쓰는 정보 파일
 const CREATING_FILE = '.creating' // 만드는 중 표시. 다 만들면 지운다 (앱이 도중에 꺼지면 남는다)
@@ -940,6 +940,17 @@ onWorldError((folderPath) => {
   notify(`${serverName(folderPath)}: 월드 파일이 손상됐을 수 있어요`, '땅이 안 불러와지거나 끝없이 떨어지면 서버를 끄고 백업 탭에서 최근 백업으로 되돌려 주세요.')
 })
 
+// 월드에 쓰던 모드가 없어져서 포지가 답을 기다리는 경우: 멈춘 게 아니라는 것과 고르는 방법을 알려 준다.
+// 대신 답하지 않는다 (계속하면 그 모드의 블록·아이템이 월드에서 지워진다)
+onMissingMods((folderPath, log) => {
+  const { ids, off } = missingWorldMods(folderPath, log)
+  appLog(folderPath, `[앱] 서버가 느린 게 아니라 답을 기다리고 있어요. 이 월드에서 쓰던 모드가 지금 없어요: ${ids.join(', ') || '?'}`)
+  if (off.length) appLog(folderPath, `[앱]   모드 탭에 꺼져 있는 모드: ${off.join(', ')}`)
+  appLog(folderPath, '[앱]   모드를 계속 쓰려면: 서버를 끄고, 모드 탭에서 그 모드를 다시 넣거나 켠 다음 서버를 켜 주세요. (추천)')
+  appLog(folderPath, '[앱]   모드 없이 하려면: 콘솔에 fml confirm 을 입력해 주세요. 그 모드의 블록과 아이템이 월드에서 지워지니 백업부터 확인해 주세요.')
+  notify(`${serverName(folderPath)} 서버가 답을 기다려요`, '월드에서 쓰던 모드가 없어요. 콘솔에서 방법을 확인해 주세요.')
+})
+
 onCrash(async (folderPath, { log, startedAt, wasRunning }) => {
   // 게임 화면용 모드 때문에 켜다가 멈췄으면 끌지 물어볼 목록에 넣는다 (창은 튕김 알림 뒤에 화면에서 띄운다)
   await suggestFromCrash(folderPath, log).catch(() => 0)
@@ -949,7 +960,7 @@ onCrash(async (folderPath, { log, startedAt, wasRunning }) => {
     if (!wasRunning && (await autoFixRound(folderPath, chain).catch(() => false))) return
     autoFix.delete(folderPath) // 더 고칠 것이 없거나 한도까지 갔다: 평소처럼 알린다
   }
-  const analysis = analyzeCrash(folderPath, log, startedAt)
+  const analysis = analyzeCrash(folderPath, log, startedAt, wasRunning)
   const reason = analysis.title
   trackHealth(wasRunning ? 'crash' : 'fail') // 켜다가 꺼짐 / 켜진 뒤 튕김 (앱 버전별)
   track(`err-${crashSlug(analysis.title)}`) // 어떤 원인이 많은지 (원인 종류만, 내용은 보내지 않는다)
@@ -981,9 +992,10 @@ onCrash(async (folderPath, { log, startedAt, wasRunning }) => {
   const timer = setTimeout(() => {
     pendingRestarts.delete(timer)
     if (getState(folderPath) !== 'stopped') return // 그사이 사용자가 직접 켰다
-    startServerAt(folderPath, () => undefined).catch((e) =>
+    startServerAt(folderPath, () => undefined).catch((e) => {
+      if (getState(folderPath) !== 'stopped') return // 켜기 전 백업을 하는 사이에 사용자가 직접 켰다: 켜졌으니 실패가 아니다
       appLog(folderPath, `다시 켜지 못했어요: ${e instanceof Error ? e.message : e}`)
-    )
+    })
   }, RESTART_DELAY_MS)
   pendingRestarts.add(timer)
 })

@@ -62,6 +62,22 @@ const titleOf = (c: Ctx, id: string): string =>
 const NBT_BROKEN = /net\.minecraft\.nbt\.\w+(?:\$\d+)?\.read(?:String|Compound|List|Tag|Entry)\b|Not in GZIP format|Unexpected end of ZLIB input stream|Premature end of GZIP/i
 
 const RULES: Rule[] = [
+  // 자바가 윈도우에서 메모리를 더 받지 못한 경우. 서버 메모리(-Xmx)가 모자란 것과 반대라서, 서버 메모리를 늘리면 더 심해진다
+  (c) =>
+    has(c, /There is insufficient memory for the Java Runtime Environment to continue/) && {
+      title: '컴퓨터 메모리가 부족해요',
+      cause: '컴퓨터에 남은 메모리가 없어서 자바가 꺼졌어요. 서버에 준 메모리가 모자란 게 아니라, 게임·브라우저 같은 다른 프로그램까지 합쳐서 컴퓨터 메모리를 다 쓴 거예요.',
+      fixes: ['안 쓰는 프로그램을 끄고 다시 켜 보세요.', '설정 → 성능에서 서버 메모리를 1~2GB 줄여 보세요. (늘리면 더 자주 튕길 수 있어요)'],
+      action: 'memory'
+    },
+  // 자바 프로그램 자체가 튕긴 경우 (서버 폴더에 hs_err_pid….log가 생긴다)
+  (c) =>
+    has(c, /A fatal error has been detected by the Java Runtime Environment/) && {
+      title: '자바가 오류로 꺼졌어요',
+      cause: '마인크래프트 서버가 아니라 서버를 돌리는 자바 프로그램이 튕겼어요. 서버 폴더의 hs_err_pid로 시작하는 파일에 자세한 내용이 있어요.',
+      fixes: ['최근에 넣은 모드·플러그인을 꺼 보세요.', '자꾸 튕기면 버그 제보에 이 서버의 로그를 넣어 보내 주세요. 원인을 찾는 데 필요한 내용이 같이 들어가요.'],
+      action: 'folder'
+    },
   // 옛날(1.7 전) 방식의 플레이어 파일(players 폴더)이 든 맵: 서버가 켜질 때 바꾸려다 실패하고 멈춘다
   (c) =>
     has(c, /Could not convert file for|Conversion failed, please try again later/i) && {
@@ -271,6 +287,31 @@ function newestReport(folderPath: string, since: number): string | null {
   }
 }
 
+// 자바가 튕기면 서버 폴더에 남기는 hs_err_pid….log의 앞부분. 뒤쪽에는 컴퓨터 환경 변수(사용자 이름 등)가 있어서 읽지 않는다.
+// 메모리 상태 줄은 뒤쪽에 있어도 원인을 가리는 데 꼭 필요해서 그 줄만 가져온다
+const JVM_LINES = 70
+export function jvmCrash(folderPath: string, since = 0): { name: string; at: number; text: string } | null {
+  try {
+    const newest = fs
+      .readdirSync(folderPath)
+      .filter((f) => /^hs_err_pid\d+\.log$/.test(f))
+      .map((f) => ({ f, t: fs.statSync(path.join(folderPath, f)).mtimeMs }))
+      .filter((x) => x.t >= since - 1000)
+      .sort((a, b) => b.t - a.t)[0]
+    if (!newest) return null
+    const lines = fs.readFileSync(path.join(folderPath, newest.f), 'utf8').split(/\r?\n/)
+    const end = lines.findIndex((l) => /^-+ {2}P R O C E S S/.test(l))
+    const head = lines.slice(0, Math.min(end === -1 ? JVM_LINES : end, JVM_LINES))
+    const memory = lines.filter((l) => /^(Memory: |TotalPageFile size |current process (WorkingSet|commit charge))/.test(l)).slice(0, 4)
+    return { name: newest.f, at: newest.t, text: [...head, ...memory].join('\n').trim() }
+  } catch {
+    return null
+  }
+}
+
+// 켜진 채로 있다가 오류 한 줄 없이 끝났는지 (보고서도, 자바 튕김 파일도 없을 때만 부른다)
+const endedSilently = (log: string[]): boolean => !log.slice(-40).some((l) => /\bat [\w$./]+\(|Exception|Error\b|\/(?:ERROR|FATAL)\]| (?:ERROR|FATAL)\]|Stopping (?:the )?server/.test(l))
+
 // 사람이 읽을 만한 오류 줄 몇 개
 function excerptOf(c: Ctx): string {
   const lines = c.text.split(/\r?\n/)
@@ -327,7 +368,25 @@ export function analyzeJoinFailure(folderPath: string, log: string[]): JoinFailu
   }
 }
 
-export function analyzeCrash(folderPath: string, log: string[], startedAt: number): CrashAnalysis {
+// 월드에는 있는데 지금 없는 모드 (포지가 묻기 전에 찍는 "Missing minecraft:blocks:" 아래의 "모드이름:블록" 줄에서 읽는다)
+// off: 그중 설치돼 있지만 꺼 둔 것 (다시 켜기만 하면 된다)
+export function missingWorldMods(folderPath: string, log: string[]): { ids: string[]; off: string[] } {
+  const ids = new Set<string>()
+  let inList = false
+  for (const l of log) {
+    if (/^Missing [\w.-]+:[\w./-]+:\s*$/.test(l)) inList = true
+    else if (inList) {
+      const m = /^\s+([a-z0-9_.-]+):\S+\s*$/i.exec(l)
+      if (m) ids.add(m[1].toLowerCase())
+      else if (l.trim()) inList = false
+    }
+  }
+  ids.delete('minecraft')
+  const list = [...ids]
+  return { ids: list, off: matchInstalled(folderPath, list).filter((m) => !m.enabled).map((m) => m.title) }
+}
+
+export function analyzeCrash(folderPath: string, log: string[], startedAt: number, wasRunning = false): CrashAnalysis {
   const reportPath = newestReport(folderPath, startedAt)
   let report: string | null = null
   try {
@@ -335,12 +394,18 @@ export function analyzeCrash(folderPath: string, log: string[], startedAt: numbe
   } catch {
     report = null
   }
-  const c: Ctx = { text: [...log.slice(-300), report ?? ''].join('\n'), report }
-  const base = RULES.map((r) => r(c)).find(Boolean) ?? {
+  const jvm = jvmCrash(folderPath, startedAt)
+  const c: Ctx = { text: [...log.slice(-300), report ?? '', jvm?.text ?? ''].join('\n'), report }
+  const silent = wasRunning && !report && !jvm && endedSilently(log)
+  const base = RULES.map((r) => r(c)).find(Boolean) ?? (silent ? {
+    title: '서버가 이유를 남기지 않고 꺼졌어요',
+    cause: '오류가 하나도 찍히지 않고 갑자기 끝났어요. 다른 프로그램(작업 관리자, 백신, PC 최적화 프로그램 등)이 자바를 강제로 껐거나, 컴퓨터 메모리가 모자랐을 때 이럴 수 있어요.',
+    fixes: ['PC 최적화·메모리 정리 프로그램을 쓰고 있으면 잠시 끄고 해 보세요.', '작업 관리자 → 성능에서 메모리가 거의 다 찼는지 보세요. 찼으면 안 쓰는 프로그램을 꺼 주세요.', '백신의 차단 기록에 java.exe가 있는지 확인해 보세요.']
+  } : {
     title: '서버가 갑자기 꺼졌어요',
     cause: report ? '서버가 오류로 멈췄어요. 정확한 원인은 아래 오류 내용과 크래시 보고서에 있어요.' : '서버가 오류 코드와 함께 꺼졌어요.',
     fixes: ['최근에 넣은 모드·플러그인이나 바꾼 설정이 있으면 되돌려 보세요.', '다시 켜도 같으면 백업 탭에서 이전 월드로 되돌려 보세요.']
-  }
+  })
   const suspects = matchInstalled(folderPath, suspectIds(c))
   // 필요한 모드가 이미 설치돼 있으면(버전 문제) 그 파일을 적어 둔다 → 창에서 업데이트 버튼
   const deps = depsOf(c).map((d) => ({ ...d, installedFile: matchInstalled(folderPath, [d.id])[0]?.fileName }))

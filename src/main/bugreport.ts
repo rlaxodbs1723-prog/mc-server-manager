@@ -9,7 +9,8 @@ import zlib from 'zlib'
 import { getAppSettings } from './appsettings'
 import type { BugFile, MyBugReport } from '../shared-types'
 import { notify } from './notify'
-import { getLog, stripColors } from './runner'
+import { jvmCrash } from './crash'
+import { getLog, lastCrashLog, stripColors } from './runner'
 import { readServerInfo } from './servers'
 
 export const BUG_MAX_BYTES = 4 * 1024 * 1024 // 중계 서버(Netlify 함수) 요청 한도 안에 들어가게 (파일당 4MB)
@@ -52,6 +53,7 @@ export function bugMessage(title: string, details: string, fileNames: string[] =
 const LOG_LINES = 300
 const CRASH_LINES = 250
 const PREV_LINES = 200
+const LAST_CRASH_LINES = 80
 const LOG_MAX_BYTES = 900 * 1024
 const LOG_NAME = 'server-log.txt'
 
@@ -99,8 +101,15 @@ export function buildBugLog(folderPath: string): { text: string; lines: number }
   }
   out.push(`App: MC CubePanel ${app.getVersion()} / ${os.release()} (${process.arch})`)
   out.push(`Server: ${info.software ?? 'vanilla'} ${info.mcVersion ?? '?'}${info.loaderVersion ? ` (loader ${info.loaderVersion})` : ''}, memory ${info.memoryMb ?? '?'}MB, ${mods} mods/plugins`)
+  const gb = (n: number): string => (n / 1024 ** 3).toFixed(1)
+  out.push(`PC memory: ${gb(os.totalmem())}GB, free now ${gb(os.freemem())}GB`)
   out.push('', `===== console (last ${LOG_LINES} lines) =====`)
   out.push(...getLog(folderPath).slice(-LOG_LINES).map(stripColors))
+  // 튕긴 뒤 다시 켜고 제보하면 지금 콘솔에는 튕긴 순간이 없다. 종료 코드와 그때 콘솔 끝부분, 자바가 남긴 튕김 파일을 같이 넣는다
+  const crash = lastCrashLog(folderPath)
+  if (crash && crash.log !== getLog(folderPath)) out.push('', `===== last crash (${new Date(crash.at).toLocaleString('sv-SE')}, exit code ${crash.code}), last ${LAST_CRASH_LINES} console lines =====`, ...crash.log.slice(-LAST_CRASH_LINES).map(stripColors))
+  const jvm = jvmCrash(folderPath)
+  if (jvm) out.push('', `===== java crash file (${jvm.name}, ${new Date(jvm.at).toLocaleString('sv-SE')}) =====`, ...jvm.text.split('\n'))
   const prev = previousRunLog(folderPath)
   if (prev) out.push('', `===== previous run, last ${PREV_LINES} lines (${prev.name}) =====`, ...prev.lines)
   try {

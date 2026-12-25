@@ -20,6 +20,7 @@ interface Running {
   bedrock: boolean // 배드락 서버 (로그 모양이 다르다)
   xuids: Map<string, string> // 배드락: 접속자 이름 → Xbox 번호 (관리자 권한은 이 번호로 적힌다)
   failTimer?: ReturnType<typeof setTimeout> // 켜지다 실패했는데 프로그램이 안 꺼질 때 끄는 타이머
+  asking?: boolean // 포지가 켜다가 질문(/fml confirm·cancel)을 하고 답을 기다리는 중
   worldErrorShown?: boolean // 이번에 켠 동안 월드 파일 오류를 이미 알렸다
   geyserErrorShown?: boolean // 이번에 켠 동안 Geyser 설정 오류를 이미 알렸다
 }
@@ -38,6 +39,9 @@ export const stripColors = (s: string): string => s.replace(/\x1b\[[0-9;]*m/g, '
 const running = new Map<string, Running>() // 서버 폴더 -> 실행 정보
 // 꺼진 서버의 마지막 실행 로그 (앱이 켜져 있는 동안). 앱 안내 줄([앱] …)은 로그 파일에 없어서 여기에 남겨 둔다
 const lastLog = new Map<string, string[]>()
+// 마지막으로 튕긴 실행의 콘솔. 자바가 튕기며 찍은 글은 로그 파일(latest.log)에 없고, 다시 켜면 콘솔에서도 사라져서 제보에 넣으려고 남겨 둔다
+const crashLogs = new Map<string, { at: number; code: number | null; log: string[] }>()
+export const lastCrashLog = (folderPath: string): { at: number; code: number | null; log: string[] } | null => crashLogs.get(folderPath) ?? null
 const listeners = new Set<(e: ServerEvent) => void>()
 export const onServerEvent = (fn: (e: ServerEvent) => void): (() => boolean) => (listeners.add(fn), () => listeners.delete(fn))
 const emit = (e: ServerEvent): void => listeners.forEach((fn) => fn(e))
@@ -113,6 +117,12 @@ function pushLog(folderPath: string, line: string): void {
       }, 4000)
     }
     const clean = stripColors(line).trimEnd()
+    // 월드에 쓰던 모드가 없어지면 옛 포지는 "빠진 것을 지우고 계속할까?"를 묻고 답이 올 때까지 멈춘다. 모르면 로딩이 끝없이 걸리는 것처럼 보인다
+    if (r.state !== 'running' && FML_QUESTION.test(clean)) {
+      r.asking = true
+      if (r.state === 'stopping') r.proc.stdin.write('/stop\n') // 끄기를 먼저 눌렀다
+      else missingModsHandler?.(folderPath, r.log.map(stripColors))
+    }
     if (!r.bedrock && r.state === 'running' && !r.worldErrorShown && WORLD_ERROR.test(clean)) {
       r.worldErrorShown = true
       setTimeout(() => running.get(folderPath) === r && worldErrorHandler?.(folderPath), 1500).unref()
@@ -263,6 +273,11 @@ const lastJoinError = new Map<string, number>()
 // 켜진 채로 월드(청크·지역) 파일을 못 읽는 오류: 서버는 안 꺼지는데 그 자리 땅이 안 불러와져 플레이어가 끝없이 떨어진다.
 // 컴퓨터가 갑자기 꺼지거나 강제로 끈 뒤에 흔하다. 한 번 켤 때 한 번만 알린다
 // ("Chunk file at … is in the wrong location"은 서버가 알아서 옮기는 정상 경고라 넣지 않는다)
+export const FML_QUESTION = /^Run the command \/fml confirm/
+let missingModsHandler: ((folderPath: string, log: string[]) => void) | null = null
+export const onMissingMods = (fn: (folderPath: string, log: string[]) => void): void => {
+  missingModsHandler = fn
+}
 export const WORLD_ERROR = /Couldn't load chunk|Failed to read chunk|Exception reading [^\n]*(?:\.mca|region)|(?:chunk|region)[^\n]*corrupt|corrupt[^\n]*(?:chunk|region)|Not in GZIP format|Unexpected end of ZLIB input stream/i
 let worldErrorHandler: ((folderPath: string) => void) | null = null
 export const onWorldError = (fn: (folderPath: string) => void): void => {
@@ -358,6 +373,7 @@ export async function startServer(folderPath: string, { java, args, bedrock = fa
     running.delete(folderPath)
     setState(folderPath, 'stopped')
     emit({ type: 'players', folderPath, players: [] })
+    if (crashed && r) crashLogs.set(folderPath, { at: Date.now(), code, log: r.log })
     if (crashed && r) crashHandler?.(folderPath, { log: r.log.map(stripColors), startedAt: r.startedAt, wasRunning: r.state === 'running' })
   })
 }
@@ -377,6 +393,12 @@ export function sendCommand(folderPath: string, command: string, shown?: string)
   if (!text) return
   pushLog(folderPath, `> ${shown ?? text}`)
   if (/^stop$/i.test(text)) return stopServer(folderPath)
+  // 포지의 질문은 앞에 /가 있어야만 알아듣는다
+  if (r.asking && /^fml (confirm|cancel)$/i.test(text)) {
+    r.asking = false
+    r.proc.stdin.write(`/${text}\n`)
+    return
+  }
   r.proc.stdin.write(text + '\n')
 }
 
@@ -391,7 +413,7 @@ export function stopServer(folderPath: string, force = false): void {
   }
   if (r.state === 'stopping') return
   setState(folderPath, 'stopping')
-  r.proc.stdin.write('stop\n')
+  r.proc.stdin.write(r.asking ? '/stop\n' : 'stop\n') // 포지가 질문하는 동안에는 /stop만 알아듣는다
   const proc = r.proc
   setTimeout(() => {
     if (running.get(folderPath)?.proc === proc) proc.kill()

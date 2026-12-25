@@ -103,6 +103,7 @@ class Link {
   ws: WebSocket | null = null
   private retry = 2000
   private stopped = false
+  private replaced = new WeakSet<WebSocket>() // restart가 새 연결로 바꾼 옛 연결 (늦게 닫히면서 연결을 하나 더 만들지 않게)
   private timer: ReturnType<typeof setTimeout> | null = null
   constructor(
     private room: string,
@@ -126,6 +127,7 @@ class Link {
       ws.send(JSON.stringify(this.hello()))
     }
     ws.onmessage = (e) => {
+      if (this.replaced.has(ws)) return
       try {
         this.onMsg(JSON.parse(String(e.data)))
       } catch {
@@ -133,6 +135,7 @@ class Link {
       }
     }
     ws.onclose = (e) => {
+      if (this.replaced.has(ws)) return
       if (this.ws === ws) this.ws = null
       this.onState(false, e.code, e.reason)
       // 주인이 아님·끊김·코드 무효·로그인 필요·다른 계정은 다시 붙어도 안 된다 (로그인하면 restart로 다시 붙는다)
@@ -158,7 +161,11 @@ class Link {
     this.retry = 2000
     const old = this.ws
     this.ws = null
-    old?.close()
+    if (old) {
+      this.replaced.add(old)
+      old.close()
+      this.onState(false, 1000)
+    }
     this.open()
   }
   stop(): void {
@@ -197,6 +204,7 @@ interface Hosting {
   waiters: ((m: Record<string, unknown>) => boolean)[]
   logBuf: string[]
   flush: ReturnType<typeof setTimeout> | null
+  fresh?: boolean // 방금 방에 붙었다 (먼저 와 있던 친구·폰에게 서버 정보를 아직 안 보냈다)
   clients?: number // 방에 붙어 있는 친구·폰 수 (0이면 로그·상태를 보내지 않는다. 예전 중계 서버는 안 알려 줘서 모름 = 보낸다)
 }
 const hosting = new Map<string, Hosting>() // 서버 폴더 → 방 연결
@@ -227,11 +235,22 @@ function hostLink(folderPath: string): void {
     (m) => {
       if (m.t === 'ok') {
         h.online = true // 방장으로 들어갔다
+        h.fresh = true
         h.link.send({ t: 'devices' }) // 친구 목록을 미리 받아 둔다
       }
       if (m.t === 'devices') deviceCache.set(folderPath, m.list) // 누가 물었든 최신 목록은 적어 둔다
       if (m.t === 'left' && !isOwner(String(m.device))) h.link.send({ t: 'devices' })
-      if (m.t === 'clients') h.clients = Number(m.n) || 0
+      if (m.t === 'clients') {
+        h.clients = Number(m.n) || 0
+        // 친구·폰이 먼저 붙어 있고 방장이 나중에 왔으면(컴퓨터를 나중에 켬, 인터넷이 잠깐 끊김) joined가 오지 않는다.
+        // 지금 상태를 모두에게 보낸다 (안 보내면 켜져 있는 서버가 꺼짐으로 보인다)
+        if (h.fresh && h.clients > 0) {
+          h.link.send({ t: 'ev', e: meta(folderPath) })
+          h.link.send({ t: 'ev', e: { type: 'status', state: stateOf(folderPath) } })
+          h.link.send({ t: 'ev', e: { type: 'players', players: getPlayers(folderPath) } })
+        }
+        h.fresh = false
+      }
       if (h.waiters.some((w, i) => w(m) && (h.waiters.splice(i, 1), true))) return
       if (m.t === 'rpc') void answer(folderPath, h, m)
       // 친구가 들어오면 이 서버가 무엇인지와 지금 상태를 그 친구에게 알린다
@@ -293,6 +312,8 @@ async function answer(folderPath: string, h: Hosting, m: Record<string, unknown>
     const event = { sender: { send: () => undefined } } as never
     let value = await fn(event, folderPath, ...args)
     if (channel === 'getSettings') value = hideSecrets(value)
+    // 모아 둔 로그를 먼저 보낸다. 이 답에 이미 든 줄이라, 답 뒤에 가면 친구 콘솔에 같은 줄이 두 번 붙는다
+    if (channel === 'getLog') flushLogs(h)
     // 중계 서버는 한 번에 256KB가 넘는 메시지를 받으면 연결을 끊는다 (아이템 그림이 든 인벤토리, 긴 채팅 기록).
     // 그래서 큰 답은 조각으로 나눠 보낸다. 중계 서버는 value를 그대로 넘기므로 중계 서버는 바꾸지 않아도 된다
     const text = JSON.stringify(value ?? null)
@@ -314,6 +335,13 @@ export function hideSecrets(value: unknown): unknown {
   return { ...v, properties, otherAutoStart: [], javaArgs: '' }
 }
 
+function flushLogs(h: Hosting): void {
+  if (h.flush) clearTimeout(h.flush)
+  h.flush = null
+  const lines = h.logBuf.splice(0)
+  if (lines.length) h.link.send({ t: 'ev', e: { type: 'logs', lines } })
+}
+
 // 서버에 생긴 일을 친구들에게 알린다. 로그는 0.3초씩 모아서 한 번에 (중계 요청 수를 아끼려고)
 onServerEvent((e) => {
   const h = hosting.get(e.folderPath)
@@ -321,11 +349,7 @@ onServerEvent((e) => {
   if (!h?.online || h.clients === 0) return // 아무도 안 보고 있다
   if (e.type === 'log') {
     h.logBuf.push(e.line)
-    h.flush ??= setTimeout(() => {
-      h.flush = null
-      const lines = h.logBuf.splice(0)
-      if (lines.length) h.link.send({ t: 'ev', e: { type: 'logs', lines } })
-    }, 300)
+    h.flush ??= setTimeout(() => flushLogs(h), 300)
     return
   }
   if (e.type === 'status' || e.type === 'players' || e.type === 'invite' || e.type === 'backups') {
@@ -383,10 +407,11 @@ const needLogin = (): void => {
 }
 
 // 로그인·로그아웃하면 모든 공유 연결을 새 세션으로 다시 붙인다
-onAccountChange(() => {
+export function reconnectShares(): void {
   for (const h of hosting.values()) h.link.restart()
   for (const r of remotes.values()) r.link.restart()
-})
+}
+onAccountChange(reconnectShares)
 
 export function startSharing(folderPath: string): void {
   needLogin()
@@ -553,6 +578,7 @@ function connectRemote(joined: Joined, hello: object = {}): Remote {
         r.hostOnline = !!m.online
         if (!r.hostOnline) {
           r.state = 'stopped'
+          r.seen = false // 방장이 다시 오면 첫 상태는 알림 없이
           dropPending(r)
         }
         emit(joined.room, { type: 'status', state: r.state })

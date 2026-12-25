@@ -63,6 +63,9 @@ export function mcBucket(version: string): string {
 export function crashSlug(title: string): string {
   const t = String(title ?? '')
   const rules: [RegExp, string][] = [
+    [/컴퓨터 메모리/, 'pc-memory'],
+    [/자바가 오류로/, 'jvm-crash'],
+    [/이유를 남기지 않고/, 'silent'],
     [/메모리/, 'memory'],
     [/포트/, 'port'],
     [/자바 버전/, 'java'],

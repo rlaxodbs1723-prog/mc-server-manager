@@ -9,7 +9,7 @@ import { readYamlValue, writeYamlValue } from '../src/main/yamlvalue'
 import { readProperties, writeProperties } from '../src/main/properties'
 import { applyDefaultsOnce, parseJavaArgs, picksGc, createServer, startServerAt, readServerInfo, patchServerInfo, saveSettings, getSettings, duplicateServer, resetWorld, worldExists, changeVersion, renameServer, listServers, setServerOrder, deleteServer, cleanupUnfinished } from '../src/main/servers'
 import { getLoaderVersions } from '../src/main/loaders'
-import { acceptEula, emitEvent, getLog, getStartedAt, getState, isEulaAccepted, onServerEvent, sendCommand, stopServer } from '../src/main/runner'
+import { acceptEula, emitEvent, getLog, getStartedAt, getState, isEulaAccepted, onServerEvent, sendCommand, startServer, stopServer } from '../src/main/runner'
 import { autoStartServers, setStarter } from '../src/main/automation'
 import { createEntry, renameEntry, trashEntries } from '../src/main/configfiles'
 import { disableDatapack } from '../src/main/crash'
@@ -34,7 +34,7 @@ import yazl from 'yazl'
 import * as mods from '../src/main/mods'
 import { curseForgeKeySource, getFile, hasCurseForgeKey, mapFiles, removeCurseForgeKey, searchMaps, setCurseForgeKey } from '../src/main/curseforge'
 import { autoBackupBeforeStart, backupBase, backupRoot, changeBackupFolder, copyTree, createBackup, isExternalProbe, deleteBackup, getBackupSettings, listBackups, restoreBackup, setBackupSettings } from '../src/main/backup'
-import { analyzeCrash, analyzeJoinFailure } from '../src/main/crash'
+import { analyzeCrash, analyzeJoinFailure, jvmCrash, missingWorldMods } from '../src/main/crash'
 import { ageBucket, crashSlug, createFailSlug, mcBucket, memBucket, modBucket } from '../src/main/usage'
 import http from 'http'
 import dgram from 'dgram'
@@ -48,7 +48,7 @@ import { child, parseBedrockLevelDat, serializeBedrockLevelDat } from '../src/ma
 import { getBedrockExperiments, setBedrockExperiment, setBedrockHardcore } from '../src/main/bedrockexperiments'
 import { DatabaseSync } from 'node:sqlite'
 import { checkImportFolder, detectServer } from '../src/main/importserver'
-import { answerWaitMs, createShareInvite, joinShare, leaveShare, remoteServers, revokeShareDevice, setSharePerms, shareDevices, shareStatus, startSharing, stopSharing } from '../src/main/share'
+import { answerWaitMs, createShareInvite, joinShare, leaveShare, reconnectShares, remoteServers, revokeShareDevice, setSharePerms, shareDevices, shareStatus, startSharing, stopSharing } from '../src/main/share'
 import { devSession, startDevRelay } from '../share/dev-relay.mjs'
 import { ipcMain } from 'electron'
 import { addAddonFile, bedrockProps, bedrockTellraw, checkAddons, listAddons, nethernetUdpPorts, removeAddon, setAddonEnabled } from '../src/main/bedrock'
@@ -187,6 +187,57 @@ async function quick(): Promise<void> {
     const a = analyzeCrash(dir, ['[Server thread/ERROR]: Encountered an unexpected exception', 'java.lang.OutOfMemoryError: Java heap space'], Date.now())
     expect(/메모리/.test(a.title + a.cause), `원인이 메모리가 아니에요: ${a.title}`)
     fs.rmSync(dir, { recursive: true, force: true })
+  })
+  await check('튕김 분석: 자바가 튕긴 것 / 컴퓨터 메모리 부족 / 아무 말 없이 꺼진 것을 구분한다', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-jvm-'))
+    const quiet = ['[00:54:08 INFO]: Steve joined the game', '[앱] 서버가 비정상 종료됐어요. (코드 1)']
+    const started = Date.now()
+    expect(/이유를 남기지 않고/.test(analyzeCrash(dir, quiet, started, true).title), '조용히 꺼진 걸 못 알아봤어요')
+    expect(/갑자기 꺼졌/.test(analyzeCrash(dir, quiet, started, false).title), '켜지는 중에 꺼진 것까지 조용히 꺼졌다고 했어요')
+    expect(!/이유를 남기지 않고/.test(analyzeCrash(dir, ['java.lang.IllegalStateException: x', ...quiet], started, true).title), '오류가 있는데 이유가 없다고 했어요')
+    const file = path.join(dir, 'hs_err_pid123.log')
+    const rest = ['', '---------------  P R O C E S S  ---------------', 'OutOfMemoryError', 'USERNAME=secretname', 'Memory: 4k page, system-wide physical 7987M (112M free)']
+    fs.writeFileSync(file, ['#', '# A fatal error has been detected by the Java Runtime Environment:', '#  EXCEPTION_ACCESS_VIOLATION (0xc0000005)', ...rest].join('\r\n'))
+    const j = jvmCrash(dir, started)
+    expect(!!j && /112M free/.test(j.text) && !/secretname|OutOfMemoryError/.test(j.text), `필요한 부분만 읽지 않았어요: ${j?.text}`)
+    expect(/자바가 오류로/.test(analyzeCrash(dir, quiet, started, true).title), '자바가 튕긴 걸 못 알아봤어요')
+    fs.writeFileSync(file, ['#', '# There is insufficient memory for the Java Runtime Environment to continue.', '# Native memory allocation (mmap) failed', '#  Out of Memory Error (os_windows.cpp:3825)', ...rest].join('\n'))
+    expect(analyzeCrash(dir, quiet, started, true).title === '컴퓨터 메모리가 부족해요', '컴퓨터 메모리 부족을 못 알아봤어요')
+    expect(jvmCrash(dir, Date.now() + 60_000) === null, '예전 튕김 파일을 이번 것으로 봤어요')
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  await check('포지가 빠진 모드를 물으며 멈추면: 모드 이름을 찾고, fml confirm·끄기를 /를 붙여 보낸다', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-fml-'))
+    fs.mkdirSync(path.join(dir, 'mods'))
+    fs.writeFileSync(path.join(dir, 'mods', 'SecurityCraft-1.9.jar.disabled'), 'x')
+    fs.writeFileSync(path.join(dir, 'server-manager.json'), JSON.stringify({ name: 't', software: 'forge', mcVersion: '1.12.2', createdAt: '' }))
+    fs.writeFileSync(path.join(dir, 'server.properties'), 'server-port=38917')
+    fs.writeFileSync(path.join(dir, 'eula.txt'), 'eula=true')
+    const ask = ['Missing minecraft:blocks:', '    securitycraft:mine', 'Missing minecraft:soundevents:', '    emoticons:floss', '', 'Run the command /fml confirm or or /fml cancel to proceed.']
+    const m = missingWorldMods(dir, ['[main/INFO]: a', '    at x:y', ...ask])
+    expect(m.ids.join() === 'securitycraft,emoticons', `빠진 모드가 달라요: ${m.ids}`)
+    expect(m.off.length === 1, `꺼 둔 모드를 못 찾았어요: ${m.off}`)
+    // 포지처럼 묻고, 받은 줄을 파일에 적는 가짜 서버 (/stop에만 꺼진다)
+    fs.writeFileSync(path.join(dir, 'fake.js'), `const fs=require('fs');const ask=${JSON.stringify(ask)};console.log(ask.join('\\n'));require('readline').createInterface({input:process.stdin}).on('line',l=>{fs.appendFileSync('got.txt',l+'|');if(l==='/fml confirm')console.log(ask.join('\\n'));if(l==='/stop')process.exit(0)})`)
+    const until = async (fn: () => boolean): Promise<boolean> => {
+      for (let i = 0; i < 100 && !fn(); i++) await new Promise((r) => setTimeout(r, 50))
+      return fn()
+    }
+    const guides = (): number => getLog(dir).filter((l) => l.includes('답을 기다리고 있어요') && l.includes('securitycraft, emoticons')).length
+    await startServer(dir, { java: process.execPath, args: ['fake.js'], bedrock: true }) // bedrock: 자바 인자 없이 켜려고
+    try {
+      expect(await until(() => guides() === 1), `안내가 안 나왔어요: ${getLog(dir).join(' / ')}`)
+      sendCommand(dir, '/fml confirm')
+      expect(await until(() => guides() === 2), '다시 물었을 때 안내가 안 나왔어요')
+      stopServer(dir)
+      expect(await until(() => getState(dir) === 'stopped'), '질문 중에 서버가 꺼지지 않았어요')
+      const got = fs.readFileSync(path.join(dir, 'got.txt'), 'utf8')
+      expect(got === '/fml confirm|/stop|', `보낸 명령이 달라요: ${got}`)
+    } finally {
+      if (getState(dir) !== 'stopped') stopServer(dir, true)
+      await until(() => getState(dir) === 'stopped')
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
   })
   await check('접속 실패 분석: 플레이어가 들어올 때 모드 오류 (Gokis·Architectury) / 서버가 켜진 채라 튕김이 아님', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-join-'))
@@ -1145,6 +1196,23 @@ async function shareChecks(): Promise<void> {
       expect(await joinShare(code).then(() => true, () => true), '같은 코드를 다시 넣으면 멈췄어요')
       const log = (await ipc.__invoke('getLog', remotePath)) as string[]
       expect(log[0] === `log of ${path.basename(dir)}`, `콘솔 기록이 방장 쪽 서버의 것이 아니에요: ${log}`)
+      // 콘솔을 다시 받을 때: 답에 이미 든 줄이 답 뒤에 실시간 로그로 또 오지 않는다 (콘솔에 두 번 보인다)
+      // 폰처럼 방에 직접 붙어서 메시지가 오는 순서를 본다
+      const order: string[] = []
+      const phone = new WebSocket(`ws://localhost:${PORT}/api/share/${readServerInfo(dir).share!.room}`)
+      phone.onopen = () => phone.send(JSON.stringify({ t: 'auth', as: 'owner', session }))
+      phone.onmessage = (e) => {
+        const m = JSON.parse(String(e.data))
+        order.push(m.t === 'ev' ? m.e.type : m.t)
+      }
+      expect(await waitUntil(() => order.includes('players')), `폰이 방에 붙지 못했어요: ${order}`)
+      order.length = 0
+      emitEvent({ type: 'log', folderPath: dir, line: '방금 찍힌 줄' })
+      phone.send(JSON.stringify({ t: 'rpc', id: 1, m: 'getLog@0.0.0-test', a: [] }))
+      await waitUntil(() => order.includes('res'))
+      await new Promise((r) => setTimeout(r, 600))
+      phone.close()
+      expect(order.join() === 'logs,res', `실시간 로그가 답보다 늦게 왔어요: ${order}`)
       // 중계 서버 한도(256KB)보다 큰 답(아이템 그림이 든 인벤토리 등)도 조각으로 나눠 받는다
       const big = { items: Array.from({ length: 3000 }, (_, i) => ({ id: `minecraft:item_${i}`, icon: 'data:image/png;base64,' + 'A'.repeat(200) })) }
       ipc.handle('getPlayerData', () => big)
@@ -1210,6 +1278,19 @@ async function shareChecks(): Promise<void> {
       expect(await waitUntil(() => remoteServers().some((s) => s.remote?.role === 'admin' && s.remote.perms.length === SHARE_PERMS.length)), '친구 쪽 권한이 관리자로 안 바뀌었어요')
       await ipc.__invoke('saveSettings', remotePath, { properties: { difficulty: 'hard', 'server-port': '1', 'enable-rcon': 'true', 'rcon.password': 'x' }, memoryMb: 99999, javaArgs: '-javaagent:evil.jar', automation: { welcome: '어서 와요', autoStart: true } })
       expect(JSON.stringify(savedSettings) === JSON.stringify({ properties: { difficulty: 'hard' }, automation: { welcome: '어서 와요' } }), `위험한 설정이 걸러지지 않았어요: ${JSON.stringify(savedSettings)}`)
+      // 친구가 먼저 와 있고 방장이 나중에 붙어도 서버 정보가 간다 (같은 열쇠로 끼어들어 방장 연결을 잠깐 끊는다)
+      const info = readServerInfo(dir)
+      fs.writeFileSync(path.join(dir, 'server-manager.json'), JSON.stringify({ ...info, name: '바뀐 이름' }))
+      const other = new WebSocket(`ws://localhost:${PORT}/api/share/${info.share!.room}`)
+      other.onopen = () => other.send(JSON.stringify({ t: 'auth', as: 'host', key: info.share!.key, session }))
+      expect(await waitUntil(() => !shareStatus(dir).online), '방장 연결이 끊기지 않았어요')
+      other.close()
+      expect(await waitUntil(() => remoteServers().some((s) => s.name === '바뀐 이름' && s.remote?.hostOnline === true), 8000), `방장이 나중에 붙었는데 서버 정보가 안 갔어요: ${JSON.stringify(remoteServers())}`)
+      // 로그인을 새로 해서 다시 붙을 때 연결이 두 개가 되지 않는다 (옛 연결이 닫히면서 하나 더 만들지 않는다)
+      reconnectShares()
+      await new Promise((r) => setTimeout(r, 3000))
+      expect(relay.clients.size === 2 && shareStatus(dir).online, `다시 붙은 뒤 연결이 방장·친구 하나씩이 아니에요: ${relay.clients.size}개`)
+      expect(await waitUntil(() => remoteServers().some((s) => s.remote?.hostOnline === true)), '다시 붙은 뒤 친구에게 방장이 안 보여요')
       // 오래 걸리는 일(백업 등)은 길게 기다리고, 그사이 연결이 끊기면 바로 알린다
       expect(answerWaitMs('createBackup') > 10 * 60_000 && answerWaitMs('startServer') > 10 * 60_000 && answerWaitMs('getLog') === 20_000, '답을 기다리는 시간')
       let backing = false
