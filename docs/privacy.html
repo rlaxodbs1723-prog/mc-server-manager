@@ -60,11 +60,12 @@
     <tr><td>자체 중계(공유기로 포트를 못 열 때 자동으로 씀)</td><td>서버마다 무작위로 만든 열쇠의 해시, 배정된 중계 포트, 접속한 인터넷 주소(IP), 마지막으로 쓴 때, 서버별 사용한 데이터 양(바이트 수). 중계를 거치는 게임 데이터의 내용과 접속자 IP는 저장하지 않음</td><td>공유기로 포트를 못 열 때 로그인 없이 바깥에서 접속하게 하고, 남용을 막고, 운영 비용을 계산하기 위해</td><td>마지막 사용 후 14일 (사용량은 합계만, 서버를 알아볼 수 없는 표식으로)</td></tr>
     <tr><td>이름 주소</td><td>정한 이름, 서버 컴퓨터의 공인 IP 주소, 포트, 마지막 접속 시각, 기기 구분용 무작위 표식</td><td>이름 주소를 내 서버로 연결하기 위해</td><td>이름을 쓰는 동안. 오래 쓰지 않거나 놓으면 삭제</td></tr>
     <tr><td>버그 제보</td><td>직접 쓴 내용, 직접 붙인 사진·영상, 앱 버전, Windows 버전</td><td>문제를 고치고 답장하기 위해</td><td>처리가 끝날 때까지 (운영자 디스코드 채널)</td></tr>
+    <tr><td>폰 앱: 신고</td><td>고른 이유와 적은 설명, 신고한 채팅과 게임 닉네임, 서버의 방 번호, 앱 버전. 누가 신고했는지는 보내지 않아요</td><td>약관을 어긴 내용을 확인하고 막기 위해</td><td>처리가 끝날 때까지 (운영자 디스코드 채널)</td></tr>
     <tr><td>서버 공유</td><td>공유 방 번호, 초대 코드·기기 열쇠의 해시(원래 값은 저장하지 않음), 들어온 사람의 표시 이름과 계정 고유 번호, 기기 이름, 기기별 권한, 접속 시각</td><td>친구 앱과 내 앱을 연결하고 권한을 지키기 위해</td><td>공유를 끝내거나, 기기를 내보내거나, 목록에서 뺄 때 삭제</td></tr>
     <tr><td>로그인 (서버 공유와 폰 앱을 쓸 때)</td><td>로그인 방식(Discord 또는 Google), 계정 고유 번호, 표시 이름, 프로필 사진 주소, 이메일 주소, 가입한 때, 마지막으로 쓴 때, 내 서버와 공유받은 서버의 방 번호</td><td>내 서버를 폰 앱에 보여 주고, 공유하는 사람과 들어오는 사람을 확인하고 악용을 막기 위해</td><td>계정을 지울 때까지</td></tr>
     <tr><td>폰 앱: 카메라</td><td>카메라 화면</td><td>컴퓨터 앱의 연결 QR을 읽기 위해. 사진을 찍거나 보내지 않아요</td><td>저장하지 않음</td></tr>
     <tr><td>폰 앱: 서버 켜짐·꺼짐 알림</td><td>알림 표식(푸시 토큰). 앱이 꺼져 있을 때도 알림을 보내는 버전에서만 써요</td><td>앱이 꺼져 있을 때 알림을 보내기 위해</td><td>알림을 끄거나, 로그아웃하거나, 계정을 지울 때 삭제</td></tr>
-    <tr><td>폰 앱: 폰에 저장하는 것</td><td>로그인 상태, 서버 목록, 알림 설정</td><td>앱을 다시 켜도 그대로 쓰기 위해</td><td>폰의 보안 저장소에만 저장. 로그아웃하거나 앱을 지울 때까지</td></tr>
+    <tr><td>폰 앱: 폰에 저장하는 것</td><td>로그인 상태, 서버 목록, 알림 설정, 채팅을 숨긴 사람의 닉네임</td><td>앱을 다시 켜도 그대로 쓰기 위해</td><td>폰의 보안 저장소에만 저장. 로그인 상태는 로그아웃할 때까지, 나머지는 목록에서 빼거나 앱을 지울 때까지</td></tr>
   </table>
   </div>
   <p>서버 공유와 폰 앱을 쓰는 동안 오가는 콘솔 로그·명령·플레이어 정보·채팅 기록은 두 앱 사이를 중계만 하고 저장하지 않아요. 주고받는 내용은 암호화된 연결(HTTPS·WSS)로 보내요. 앱에는 광고가 없어요. 비밀번호는 앱과 운영자 모두 받지 않아요. 로그인은 Discord·Google 화면에서 직접 해요.</p>
@@ -74,7 +75,7 @@
   <ul>
     <li><b>Cloudflare</b>: 사이트, 이름 주소, 서버 공유 중계, 계정 저장</li>
     <li><b>GoatCounter</b>: 익명 사용 통계 (컴퓨터 앱)</li>
-    <li><b>Discord</b>: 버그 제보 전달, Discord 로그인</li>
+    <li><b>Discord</b>: 버그 제보와 신고 전달, Discord 로그인</li>
     <li><b>Google</b>: Google 로그인</li>
     <li><b>GitHub</b>: 앱 내려받기와 업데이트 확인</li>
     <li><b>Expo</b>: 폰 앱 알림 전달 (알림 표식과 알림 문구). 안드로이드는 Google의 알림 서비스를 거쳐요</li>
@@ -108,15 +109,16 @@
       <li><b>Built-in relay</b> (used automatically when your router can't open the port): hash of a random per-server key, assigned relay port, your IP address, last-used time, and per-server data volume (bytes). Game traffic content and players' IPs are not stored. Released 14 days after last use.</li>
       <li><b>Name addresses</b>: the name, your server's public IP and port, last seen time, a random device tag. Deleted when you release the name or stop using it.</li>
       <li><b>Bug reports</b>: what you write and attach, app and Windows versions.</li>
+      <li><b>Phone app – reports</b>: the reason and details you enter, the reported chat message and in-game name, the server's room ID and app version. Not who reported. Kept until handled (operator's Discord channel).</li>
       <li><b>Server sharing</b>: room ID, hashed invite and device keys, display name and account ID of people who joined, device name, roles, connection time. Deleted when sharing ends or the device is removed. Console logs, commands, player info and chat logs are relayed over encrypted connections, never stored.</li>
       <li><b>Sign-in (server sharing and phone app)</b>: provider (Discord or Google), account ID, display name, profile picture URL, email address, sign-up time, last-used time, room IDs of your own servers and servers shared with you. Used only to show your servers on your phone, to identify who shares and joins and to prevent abuse. Deleted when you delete your account in the app or on the <a href="/delete-account">account deletion page</a>.</li>
       <li><b>Phone app – camera</b>: only to read the connection QR code. Nothing is saved or sent.</li>
       <li><b>Phone app – notifications</b>: a push token, only in versions that can notify you while the app is closed. Deleted when you turn notifications off, sign out or delete your account.</li>
-      <li><b>Phone app – on your phone</b>: sign-in state, server list and notification setting, kept in the phone's secure storage.</li>
+      <li><b>Phone app – on your phone</b>: sign-in state, server list, notification setting and names whose chat you hid, kept in the phone's secure storage.</li>
     </ul>
     <p>Processors: Cloudflare, GoatCounter, Discord, Google, GitHub, Expo (push delivery). There are no ads and we never sell your data. Users under 14 need a guardian's consent to use sign-in. Contact: <a href="mailto:ora1ph1983@gmail.com">ora1ph1983@gmail.com</a> or <a href="https://github.com/rlaxodbs1723-prog/mc-server-manager/issues">GitHub issues</a>.</p>
   </div>
 </main>
-<footer><div class="wrap">MC CubePanel · <a href="/">cubepanel.kr</a></div></footer>
+<footer><div class="wrap">MC CubePanel · <a href="/terms">이용약관</a> · <a href="/">cubepanel.kr</a></div></footer>
 </body>
 </html>
