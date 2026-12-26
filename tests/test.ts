@@ -188,6 +188,17 @@ async function quick(): Promise<void> {
     expect(/메모리/.test(a.title + a.cause), `원인이 메모리가 아니에요: ${a.title}`)
     fs.rmSync(dir, { recursive: true, force: true })
   })
+  await check('튕김 분석: 옛 포지(1.12)의 필요한 모드가 없는 오류를 알아본다', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-missing-'))
+    const line = '[16:41:57] [Server thread/FATAL] [FML]: net.minecraftforge.fml.common.MissingModsException: Mod projectred-core (ProjectRed Core) requires [codechickenlib@[3.2.2,), forgemultipartcbe@[2.6.1,), mrtjpcore@[2.1.4,)]'
+    const a = analyzeCrash(dir, [line, line], Date.now())
+    expect(/필요한 모드가 없어요/.test(a.title), `원인을 못 알아봤어요: ${a.title}`)
+    const got = a.deps.map((d) => `${d.id} ${d.range}`).join(' / ')
+    expect(got === 'codechickenlib [3.2.2,) / forgemultipartcbe [2.6.1,) / mrtjpcore [2.1.4,)', `빠진 모드를 잘못 읽었어요: ${got}`)
+    const b = analyzeCrash(dir, ['net.minecraftforge.fml.common.MissingModsException: Mod a (A (B)) requires [baubles, forge@[14.23.5.2847,)]'], Date.now())
+    expect(b.deps.map((d) => d.id).join() === 'baubles', `버전 없는 모드를 잘못 읽었어요: ${JSON.stringify(b.deps)}`)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
   await check('튕김 분석: 자바가 튕긴 것 / 컴퓨터 메모리 부족 / 아무 말 없이 꺼진 것을 구분한다', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-jvm-'))
     const quiet = ['[00:54:08 INFO]: Steve joined the game', '[앱] 서버가 비정상 종료됐어요. (코드 1)']

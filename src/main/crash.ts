@@ -40,6 +40,10 @@ function depsOf(c: Ctx): Omit<CrashDep, 'installedFile'>[] {
   // Forge/NeoForge: "Mod ID: 'terrablender', Requested by: 'biomesoplenty', Expected range: '[26.3.0.0.0,)', Actual version: '[MISSING]'"
   for (const m of c.text.matchAll(/Mod ID: '([\w-]+)', Requested by: '([\w-]+)'(?:, Expected range: '([^']*)')?(?:, Actual version: '([^']*)')?/g))
     add({ id: m[1], requiredBy: titleOf(c, m[2]), missing: !m[4] || m[4] === '[MISSING]', range: m[3] || undefined, breaks: false })
+  // 옛 Forge(1.12 이하): "MissingModsException: Mod projectred-core (ProjectRed Core) requires [codechickenlib@[3.2.2,), mrtjpcore@[2.1.4,)]"
+  //   없는 것과 버전이 안 맞는 것을 같은 줄로 찍는다. 버전 범위 안에도 쉼표와 괄호가 있어서 "이름@범위"를 하나씩 읽는다
+  for (const m of c.text.matchAll(/MissingModsException: Mod ([\w.-]+) \(([^\n]*?)\) requires \[([^\n]*)\]/g))
+    for (const d of m[3].matchAll(/([\w.-]+)(?:@([[(][^\])]*[\])]|[\w.+-]+))?(?:, |$)/g)) add({ id: d[1], requiredBy: m[2] || m[1], missing: true, range: d[2], breaks: false })
   // 옛 Fabric·Quilt (영어 문장): "Mod 'A' (a) 1.0 requires version 2.0 or later of mod 'B' (b), which is missing!"
   //   "requires any version of fabric-api, which is missing!" / "…but only the wrong version is present"
   for (const m of c.text.matchAll(/Mod '([^\n]+?)' \(([\w-]+)\)[^\n]*? requires [^\n]*?(?:of mod '[^\n]+?' \(([\w-]+)\)|of ([\w-]+))[^\n]*?(missing|wrong version)/g))
@@ -127,7 +131,7 @@ const RULES: Rule[] = [
   },
   (c) => {
     const deps = depsOf(c)
-    if (!deps.length && !has(c, /Incompatible mods? (?:found|set)|Missing or unsupported mandatory dependencies|ModResolutionException|Mod resolution failed/i)) return null
+    if (!deps.length && !has(c, /Incompatible mods? (?:found|set)|Missing or unsupported mandatory dependencies|ModResolutionException|Mod resolution failed|MissingModsException/i)) return null
     // 모드 이름은 말하지 않는다. 거의 모든 모드가 쓰는 기본 라이브러리(Fabric API 등)가 빠진 경우만 알려 준다
     const BASE: Record<string, string> = { 'fabric-api': 'Fabric API', qsl: 'QSL', 'quilted-fabric-api': 'Quilted Fabric API' }
     const lines = deps
