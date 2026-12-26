@@ -87,7 +87,7 @@ export async function usage(token) {
     // 한 번에 100개까지라, 더 있으면 받은 것을 빼고 이어서 받는다
     for (let i = 0; i < 8; i++) {
       const q = range(start, end, { limit: '100', daily: 'true' })
-      for (const id of exclude) q.append('exclude_paths', String(id))
+      if (exclude.length) q.set('exclude_paths', exclude.join(',')) // 쉼표로 이어야 한다: 같은 이름으로 여러 번 넣으면 하나만 빠져서 100개 뒤가 안 온다
       const j = await api('stats/hits', q)
       // 같은 쪽이 다시 오면 겹쳐 세지 않게 이미 받은 경로는 뺀다
       const seen = new Set(out.map((h) => h.path_id))
