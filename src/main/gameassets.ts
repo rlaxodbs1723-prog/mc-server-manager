@@ -251,13 +251,32 @@ const FLAT_TINT: Record<string, [number, number]> = {
 
 // 1.21.4부터 생긴 items/<이름>.json: 조건별 모델 중 인벤토리에서 보이는 기본 모델을 고른다
 type Spec = Record<string, unknown>
-function pickItemModel(def: unknown): { model?: string; special: boolean; spec?: Spec } {
+type Place = NonNullable<ModelBox['place']>
+interface Picked {
+  model?: string
+  special: boolean
+  spec?: Spec
+  place?: Place
+  more?: Picked[] // 이어 붙일 나머지 모델 (침대의 발 쪽)
+}
+// 이어 붙이는 자리. 게임은 1을 한 블록(16칸)으로, 회전은 쿼터니언 [x, y, z, w]로 적는다. 세로축 회전만 쓴다
+function placeOf(t: unknown): Place | undefined {
+  const { translation, left_rotation: q } = (t ?? {}) as { translation?: unknown; left_rotation?: unknown }
+  if (!Array.isArray(translation)) return undefined
+  const turn = Array.isArray(q) ? (2 * Math.atan2(Number(q[1]) || 0, Number(q[3]) || 0) * 180) / Math.PI : 0
+  const move = [0, 1, 2].map((i) => (Number(translation[i]) || 0) * 16)
+  return turn || move.some(Boolean) ? { turn, move } : undefined
+}
+function pickItemModel(def: unknown): Picked {
   const m = def as Record<string, unknown> | undefined
   if (!m || typeof m !== 'object') return { special: false }
   const type = String(m.type ?? '').replace(/^minecraft:/, '')
-  if (type === 'model') return { model: String(m.model), special: false }
+  if (type === 'model') return { model: String(m.model), special: false, place: placeOf(m.transformation) }
   if (type === 'special') return { model: m.base ? String(m.base) : undefined, special: true, spec: m.model as Spec }
-  if (type === 'composite') return pickItemModel((m.models as unknown[])?.[0])
+  if (type === 'composite') {
+    const [first, ...more] = ((m.models as unknown[]) ?? []).map(pickItemModel)
+    return first ? { ...first, more } : { special: false }
+  }
   if (type === 'condition') return pickItemModel(m.on_false)
   if (type === 'select') {
     const cases = (m.cases as { when: unknown; model: unknown }[]) ?? []
@@ -425,6 +444,41 @@ const DYE: Record<string, number> = {
   light_gray: 0x9d9d97, cyan: 0x169c9c, purple: 0x8932b8, blue: 0x3c44aa, brown: 0x835432, green: 0x5e7c16, red: 0xb02e26, black: 0x1d1d21
 }
 
+// 침대 (예전 버전): 몹 그림처럼 펼친 그림(64x64) 한 장을 머리 쪽과 발 쪽 상자에 붙인다. 모양과 각도는 새 버전의 침대 모델과 같다
+function bedIcon(url: string): ItemIcon {
+  // 그림 위치는 64칸 기준이라 16칸 기준으로 바꾼다. flip: 위아래로 뒤집어 쓴다
+  const face = (x: number, y: number, w: number, h: number, rotation = 0, flip = false) => ({
+    tex: 'bed',
+    uv: (flip ? [x, y + h, x + w, y] : [x, y, x + w, y + h]).map((n) => n / 4),
+    ...(rotation ? { rotation } : {})
+  })
+  // 다리: 네 옆면이 그림에 나란히 있고, 다리마다 시작하는 면이 다르다
+  const leg = (x: number, z: number, [north, south, west, east]: number[]): ModelBox => ({
+    from: [x, 0, z],
+    to: [x + 3, 3, z + 3],
+    faces: { north: face(north, 3, 3, 3), south: face(south, 3, 3, 3), west: face(west, 3, 3, 3), east: face(east, 3, 3, 3) }
+  })
+  const half = (z: number, y: number, end: ModelBox['faces']): ModelBox => ({
+    from: [0, 3, z],
+    to: [16, 9, z + 16],
+    faces: { up: face(6, y, 16, 16), east: face(22, y, 6, 16, 90), west: face(0, y, 6, 16, 270), ...end }
+  })
+  return {
+    kind: 'model',
+    textures: { bed: url },
+    rotY: 340,
+    display: { rotation: [30, 340, 0], translation: [2, 3, 0], scale: [0.5325, 0.5325, 0.5325] },
+    boxes: [
+      half(0, 6, { north: face(6, 0, 16, 6, 180) }),
+      half(16, 28, { south: face(22, 22, 16, 6, 0, true) }),
+      leg(0, 0, [50, 56, 53, 59]),
+      leg(13, 0, [53, 59, 56, 50]),
+      leg(0, 29, [59, 53, 50, 56]),
+      leg(13, 29, [56, 50, 59, 53])
+    ]
+  }
+}
+
 // 게임이 코드로 그리는 아이템(상자·머리·셜커 상자·배너·방패 등)을 게임 텍스처로 만든다. 모르는 것은 null
 async function specialIcon(jars: Jar[], id: string, spec: Spec | undefined): Promise<ItemIcon | null> {
   const type = String(spec?.type ?? '').replace(/^minecraft:/, '')
@@ -464,6 +518,10 @@ async function specialIcon(jars: Jar[], id: string, spec: Spec | undefined): Pro
       ['b', uvFaces(img, 64, 0, 28, 16, 8, 16), [0, 0, 0], [16, 8, 16]],
       ['l', uvFaces(img, 64, 0, 0, 16, 12, 16), [0, 4, 0], [16, 16, 16]]
     ])
+  }
+  if (type === 'bed' || /_bed$/.test(name)) {
+    const url = await textureUrl(jars, `minecraft:entity/bed/${spec?.texture ? texName(spec.texture) : name.replace(/_bed$/, '')}`)
+    return url ? bedIcon(url) : null
   }
   if (type === 'banner' || /_banner$/.test(name)) {
     const color = String(spec?.color ?? name.replace(/_banner$/, ''))
@@ -508,7 +566,7 @@ async function specialIcon(jars: Jar[], id: string, spec: Spec | undefined): Pro
 async function itemIcon(jars: Jar[], id: string): Promise<ItemIcon | null> {
   const [ns, name] = splitRef(id)
   const def = await readJson<{ model?: unknown }>(jars, `assets/${ns}/items/${name}.json`)
-  const picked = def ? pickItemModel(def.model) : { model: `${ns}:item/${name}`, special: false }
+  const picked: Picked = def ? pickItemModel(def.model) : { model: `${ns}:item/${name}`, special: false }
   if (!picked.model) return null
   const { textures, elements, parents, guiY, gui } = await loadModel(jars, splitRef(picked.model, ns).join(':'))
   const flat = async (): Promise<ItemIcon | null> => {
@@ -537,7 +595,13 @@ async function itemIcon(jars: Jar[], id: string): Promise<ItemIcon | null> {
   // 블록: 모델의 상자들(계단은 2개, 버튼은 작은 1개 등)을 크기 그대로 입체로. 그림은 같은 것끼리 한 번만 보낸다
   const texMap: Record<string, string> = {}
   const boxes: ModelBox[] = []
-  for (const el of elements.slice(0, 40)) {
+  const parts = [{ textures, elements, place: picked.place }]
+  for (const p of picked.more ?? []) {
+    if (!p.model || p.special) continue
+    const m = await loadModel(jars, splitRef(p.model, ns).join(':'))
+    if (m.elements) parts.push({ textures: m.textures, elements: m.elements, place: p.place })
+  }
+  for (const { el, textures, place } of parts.flatMap((p) => p.elements.slice(0, 40).map((el) => ({ el, textures: p.textures, place: p.place })))) {
     const faces: ModelBox['faces'] = {}
     for (const [dir, f] of Object.entries(el.faces ?? {})) {
       const ref = resolveVar(textures, f.texture)
@@ -551,7 +615,7 @@ async function itemIcon(jars: Jar[], id: string): Promise<ItemIcon | null> {
       }
       faces[dir as keyof ModelBox['faces']] = { tex: key, uv: f.uv, ...(f.rotation ? { rotation: f.rotation } : {}) }
     }
-    if (Object.keys(faces).length) boxes.push({ from: el.from, to: el.to, faces, ...(el.rotation?.angle ? { rotation: el.rotation } : {}) })
+    if (Object.keys(faces).length) boxes.push({ from: el.from, to: el.to, faces, ...(el.rotation?.angle ? { rotation: el.rotation } : {}), ...(place ? { place } : {}) })
   }
   if (!boxes.length) return flat()
   return { kind: 'model', textures: texMap, boxes, rotY: guiY ?? 225, ...(gui ? { display: gui } : {}) }

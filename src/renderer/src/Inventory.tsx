@@ -68,12 +68,12 @@ function defaultUv(d: Dir, [x1, y1, z1]: number[], [x2, y2, z2]: number[]): numb
 // 상자의 한 면이 바로 붙어 있는 다른 상자에 완전히 덮이는지 (덮인 면을 그리면 가장자리로 새어 보인다)
 const AXIS: Record<Dir, [number, 1 | -1]> = { up: [1, 1], down: [1, -1], east: [0, 1], west: [0, -1], south: [2, 1], north: [2, -1] }
 function hidden(b: ModelBox, d: Dir, boxes: ModelBox[]): boolean {
-  if (b.rotation) return false // 기울어진 부품은 맞붙었는지 따지지 않는다
+  if (b.rotation || b.place) return false // 기울어졌거나 자리를 옮긴 부품은 맞붙었는지 따지지 않는다
   const [ax, sign] = AXIS[d]
   const plane = sign > 0 ? b.to[ax] : b.from[ax]
   const others = [0, 1, 2].filter((i) => i !== ax)
   return boxes.some(
-    (o) => o !== b && !o.rotation && (sign > 0 ? o.from[ax] : o.to[ax]) === plane && others.every((i) => o.from[i] <= b.from[i] && o.to[i] >= b.to[i])
+    (o) => o !== b && !o.rotation && !o.place && (sign > 0 ? o.from[ax] : o.to[ax]) === plane && others.every((i) => o.from[i] <= b.from[i] && o.to[i] >= b.to[i])
   )
 }
 
@@ -133,8 +133,15 @@ function ModelIcon({
         const nz = st * dx + ct * dz
         return normal ? [nx, y, nz] : [nx + 8, y, nz + 8]
       }
-      const world = (p: V3, b: ModelBox): V3 => spin(b.rotation ? rotateAround(p, b.rotation) : p)
-      const worldN = (n: V3, b: ModelBox): V3 => spin(b.rotation ? rotateAround(n, b.rotation, true) : n, true)
+      const put = (p: V3, b: ModelBox, normal = false): V3 => {
+        if (b.rotation) p = rotateAround(p, b.rotation, normal)
+        if (!b.place) return p
+        const [x, y, z] = rotateAround(p, { origin: [0, 0, 0], axis: 'y', angle: b.place.turn }, normal)
+        const [mx, my, mz] = normal ? [0, 0, 0] : b.place.move
+        return [x + mx, y + my, z + mz]
+      }
+      const world = (p: V3, b: ModelBox): V3 => spin(put(p, b))
+      const worldN = (n: V3, b: ModelBox): V3 => spin(put(n, b, true), true)
       const zoom = (display?.scale?.[0] ?? 0.625) / 0.625
       const shiftX = (display?.translation?.[0] ?? 0) * 4 * HI
       const shiftY = -(display?.translation?.[1] ?? 0) * 4 * HI

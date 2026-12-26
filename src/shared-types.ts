@@ -278,6 +278,8 @@ export interface ModelBox {
   to: number[]
   // 기울어진 부품: origin을 중심으로 axis 축을 angle도 돌린다
   rotation?: { origin: number[]; axis: 'x' | 'y' | 'z'; angle: number }
+  // 여러 모델을 이어 붙인 아이템(침대의 머리 쪽·발 쪽)에서 이 부분의 자리: 세로축으로 turn도 돌린 뒤 move칸 옮긴다
+  place?: { turn: number; move: number[] }
   // rotation: 면 그림을 시계 방향으로 몇 도 돌려 쓰는지 (0, 90, 180, 270)
   faces: Partial<Record<'up' | 'down' | 'north' | 'south' | 'east' | 'west', { tex: string; uv?: number[]; rotation?: number }>>
 }
