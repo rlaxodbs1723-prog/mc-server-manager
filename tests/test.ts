@@ -1,6 +1,7 @@
 // 자동 테스트. tests/run.mjs가 가짜 electron으로 묶어서 돌린다 (앱 데이터는 테스트 전용 폴더에만 쓴다)
 // 빠른 확인: 네트워크 없이 몇 초. --full: 실제로 Fabric 서버를 만들고 모드를 깔고 켜고 백업·되돌리기까지 (처음엔 몇 분)
 import fs from 'fs'
+import net from 'net'
 import os from 'os'
 import path from 'path'
 import { DEFAULT_AUTOMATION, SHARE_PERMS, arclightLabel, automationWithDefaults, sameMod } from '../src/shared-types'
@@ -41,6 +42,7 @@ import dgram from 'dgram'
 import { execFileSync } from 'child_process'
 import { langFromLocale, translator } from '../src/i18n'
 import { tr as mainTr } from '../src/main/i18n'
+import { refreshPresence, setPresenceWindow, shouldAskPresence, startPresence } from '../src/main/presence'
 import { getDiscordHook, setDiscordHook, startDiscordNotifications, testDiscordHook } from '../src/main/discord'
 import { BUG_MAX_BYTES, bugFileInfo, bugMessage, previousRunLog, redactLog, sendBugReport } from '../src/main/bugreport'
 import { d1Store, handleDomain } from '../relay/domain.mjs'
@@ -181,6 +183,41 @@ async function quick(): Promise<void> {
     expect(!(await preferCurseForge({}, '', '', mr(10), cfF(11))), '비슷한데 CurseForge를 골랐어요')
     expect(!(await preferCurseForge({}, '', '', mr(10), async () => [])), 'CurseForge에 맞는 파일이 없는데 골랐어요')
     expect(await preferCurseForge({ modpack: { source: 'curseforge' } }, '', '', mr(1), cfF(100)), 'CurseForge 모드팩 서버인데 Modrinth를 골랐어요')
+  })
+  await check('CurseForge: 같은 걸 다시 물으면 기억한 답을 쓰고, 실패·깨진 답은 기억하지 않고, 시간이 지나면 새로 묻는다', async () => {
+    const realFetch = globalThis.fetch
+    const realNow = Date.now
+    let n = 0
+    let reply = (): Response => Response.json({ data: [{ id: 1, fileName: 'a.zip', displayName: 'A', fileLength: 1, fileDate: '2026-01-01', downloadUrl: 'https://edge.forgecdn.net/a.zip', gameVersions: ['1.21.1'] }] })
+    const good = reply
+    try {
+      globalThis.fetch = (async () => (n++, reply())) as typeof fetch
+      const [a] = await Promise.all([mapFiles(990001), mapFiles(990001)])
+      expect(n === 1, `동시에 물었는데 ${n}번 나갔어요`)
+      a[0].name = '바꿈'
+      expect((await mapFiles(990001))[0].name === 'A' && n === 1, '기억한 답을 안 썼거나, 받은 쪽이 고친 게 섞였어요')
+      await mapFiles(990002)
+      expect(n === 2, '다른 맵인데 묻지 않았어요')
+      for (const bad of [() => new Response('x', { status: 500 }), () => new Response('<html>')]) {
+        reply = bad
+        const before = n
+        expect(await mapFiles(990003).then(() => false, () => true), '실패했는데 오류가 안 났어요')
+        reply = good
+        expect((await mapFiles(990003)).length === 1 && n === before + 2, '실패한 답을 기억했어요')
+        Date.now = () => realNow() + 16 * 60_000 * (n + 1)
+      }
+      const before = n
+      const at = Date.now()
+      Date.now = () => at + 14 * 60_000
+      await mapFiles(990003)
+      expect(n === before + 1, '시간이 지났는데 새로 묻지 않았어요')
+      Date.now = () => at + 28 * 60_000
+      await mapFiles(990003)
+      expect(n === before + 1, '15분이 안 됐는데 또 물었어요')
+    } finally {
+      globalThis.fetch = realFetch
+      Date.now = realNow
+    }
   })
   await check('튕김 분석: 메모리 부족을 알아본다', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-crash-'))
@@ -515,6 +552,81 @@ async function quick(): Promise<void> {
     } finally {
       globalThis.fetch = realFetch
       delete process.env.MCSM_DISCORD_WAIT_MS
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+  await check('디스코드 프로필 표시: 켠 경우만, 이름·주소 없이, 서버를 끄거나 설정을 끄면 사라진다', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-presence-'))
+    fs.writeFileSync(path.join(dir, 'server-manager.json'), JSON.stringify({ name: '비밀서버이름', software: 'paper', mcVersion: '1.21.1', createdAt: '' }))
+    const pipe = process.platform === 'win32' ? `\\\\?\\pipe\\mcsm-test-discord-${process.pid}` : path.join(dir, 'ipc')
+    const got: { op: number; data: { client_id?: string; cmd?: string; args?: { activity?: { details: string; state?: string; timestamps?: unknown; buttons: { url: string }[] } } } }[] = []
+    let open = 0
+    const socks = new Set<net.Socket>()
+    // 가짜 디스코드: 인사를 받으면 READY를 두 조각으로 나눠 보낸다 (조각나서 와도 읽는지)
+    const server = net.createServer((s) => {
+      open++
+      socks.add(s)
+      s.on('close', () => open--)
+      s.on('error', () => undefined)
+      let buf = Buffer.alloc(0)
+      s.on('data', (d) => {
+        buf = Buffer.concat([buf, d])
+        while (buf.length >= 8 && buf.length >= 8 + buf.readUInt32LE(4)) {
+          const len = buf.readUInt32LE(4)
+          const op = buf.readUInt32LE(0)
+          got.push({ op, data: JSON.parse(buf.subarray(8, 8 + len).toString('utf8')) })
+          buf = buf.subarray(8 + len)
+          if (op !== 0) continue
+          const body = Buffer.from(JSON.stringify({ cmd: 'DISPATCH', evt: 'READY', data: {} }))
+          const head = Buffer.alloc(8)
+          head.writeUInt32LE(1, 0)
+          head.writeUInt32LE(body.length, 4)
+          s.write(Buffer.concat([head, body.subarray(0, 5)]))
+          setTimeout(() => s.write(body.subarray(5)), 30)
+        }
+      })
+    })
+    await new Promise<void>((r) => server.listen(pipe, r))
+    process.env.MCSM_DISCORD_IPC = pipe
+    process.env.MCSM_PRESENCE_WAIT_MS = '40'
+    const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+    const until = async (ok: () => boolean): Promise<boolean> => {
+      for (let i = 0; i < 60 && !ok(); i++) await wait(50)
+      return ok()
+    }
+    const shown = () => got.filter((g) => g.data.cmd === 'SET_ACTIVITY').map((g) => g.data.args!.activity!)
+    try {
+      setAppSettings({ discordPresence: null }) // 시험용 폴더의 설정이 지난 실행에서 남아 있을 수 있다
+      startPresence()
+      expect(await shouldAskPresence(), '디스코드가 켜져 있는데 묻지 않아요')
+      await until(() => open === 0)
+      emitEvent({ type: 'status', folderPath: dir, state: 'running' })
+      await wait(200)
+      expect(!got.length, '켜지 않았는데 디스코드에 말했어요')
+      setAppSettings({ discordPresence: true })
+      refreshPresence()
+      expect(await until(() => shown().length === 1), '프로필에 띄우지 않았어요')
+      expect(got[0].op === 0 && got[0].data.client_id === '1570415572871811215', '인사가 잘못됐어요')
+      const a = shown()[0]
+      expect(/Paper 1\.21\.1/.test(a.details) && /0/.test(a.state ?? '') && !!a.timestamps && a.buttons[0].url === 'https://cubepanel.kr', `내용이 이상해요: ${JSON.stringify(a)}`)
+      expect(!JSON.stringify(got).includes('비밀서버이름') && !JSON.stringify(got).includes('mcsm-presence-'), '서버 이름이나 폴더가 나갔어요')
+      expect(!(await shouldAskPresence()), '이미 정했는데 또 물어요')
+      emitEvent({ type: 'players', folderPath: dir, players: [] })
+      await wait(200)
+      expect(shown().length === 1, '바뀐 것이 없는데 또 보냈어요')
+      emitEvent({ type: 'status', folderPath: dir, state: 'stopped' })
+      expect(await until(() => open === 0), '서버를 껐는데 계속 떠 있어요')
+      setPresenceWindow(true)
+      expect(await until(() => shown().length === 2) && !shown()[1].timestamps, '창을 보고 있을 때 띄우지 않았어요')
+      setAppSettings({ discordPresence: false })
+      refreshPresence()
+      expect(await until(() => open === 0), '설정을 껐는데 계속 떠 있어요')
+    } finally {
+      setPresenceWindow(false)
+      delete process.env.MCSM_DISCORD_IPC
+      delete process.env.MCSM_PRESENCE_WAIT_MS
+      socks.forEach((s) => s.destroy()) // 실패했을 때 연결이 남아 있으면 닫히지 않는다
+      await new Promise((r) => server.close(r))
       fs.rmSync(dir, { recursive: true, force: true })
     }
   })

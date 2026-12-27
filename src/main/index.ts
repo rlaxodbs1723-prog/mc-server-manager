@@ -42,6 +42,7 @@ import { getPlayerData } from './playerdata'
 import { cleanOldLogs, listChatLogs, readChatLog, setLogKeepDays } from './chatlog'
 import { importWorld, listSaves, openDroppedWorld, pickWorldZip, prepareMap } from './worldimport'
 import { curseForgeKeySource, hasCurseForgeKey, mapFiles, removeCurseForgeKey, searchMaps, setCurseForgeKey } from './curseforge'
+import { refreshPresence, setPresenceWindow, shouldAskPresence, startPresence } from './presence'
 import { applyLoginItem, getAppSettings, markRelaunchHidden, setAppSettings, startedHidden } from './appsettings'
 import { createEntry, listDir, readConfigFile, renameEntry, revealEntry, trashEntries, writeConfigFile } from './configfiles'
 import { cleanWorldTemp } from './worldzip'
@@ -200,6 +201,9 @@ function createWindow(): void {
   const sendMaximized = (): void => win.webContents.send('windowMaximized', win.isMaximized())
   win.on('maximize', sendMaximized)
   win.on('unmaximize', sendMaximized)
+
+  // 창을 보고 있는지 (디스코드 프로필 표시용)
+  for (const ev of ['show', 'hide', 'minimize', 'restore', 'closed'] as const) win.on(ev as 'show', () => setPresenceWindow(!win.isDestroyed() && win.isVisible() && !win.isMinimized()))
 
   mainWin = win
   // 켜진 서버(또는 만드는 중인 서버)가 있으면 닫지 않고 트레이로 숨긴다. 끄려면 트레이 메뉴의 "종료"
@@ -415,6 +419,7 @@ async function startWithChecks(target: string, report: (p: Progress) => void): P
   trackServerConfig(target) // 설정 분포(구간으로만)
 }
 setStarter((f) => startWithChecks(f, () => undefined))
+startPresence() // 디스코드 프로필에 "MC CubePanel 하는 중" (설정에서 켠 경우만)
 startDiscordNotifications() // 서버 켜짐·꺼짐·튕김·접속을 내 디스코드 채널에 알려 준다 (서버마다 웹후크를 붙여 넣은 경우만)
 ipcMain.handle('getDiscordHook', (_event, folderPath: string) => getDiscordHook(checkServerFolder(folderPath)))
 ipcMain.handle('setDiscordHook', used('discord', (_event, folderPath: string, patch: Record<string, unknown>) =>
@@ -628,6 +633,7 @@ ipcMain.handle('setAppSettings', (_event, patch) => {
   const before = getAppSettings().language
   const { backupFolder: _ignored, ...rest } = patch ?? {} // 백업 위치는 기존 백업을 옮겨야 해서 changeBackupFolder로만 바꾼다
   const next = setAppSettings(rest)
+  refreshPresence() // 디스코드 표시를 켜고 끄거나 언어를 바꿨을 때
   if (next.language !== before && tray) {
     // 트레이 메뉴 글자를 새 언어로
     tray.destroy()
@@ -636,6 +642,7 @@ ipcMain.handle('setAppSettings', (_event, patch) => {
   }
   return next
 })
+ipcMain.handle('shouldAskPresence', () => shouldAskPresence())
 ipcMain.handle('openDataFolder', () => shell.openPath(app.getPath('userData')).then(() => undefined))
 ipcMain.handle('listDir', (_event, folderPath: string, rel: string) => listDir(checkServerFolder(folderPath), String(rel ?? '')))
 ipcMain.handle('renameEntry', (_event, folderPath: string, rel: string, newName: string) => renameEntry(checkServerFolder(folderPath), String(rel), String(newName)))

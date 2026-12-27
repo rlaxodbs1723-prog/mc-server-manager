@@ -395,6 +395,7 @@ export interface AppSettings {
   closeBehavior: 'tray-if-running' | 'always-tray' // 창을 닫으면: 켜진 서버가 있을 때만 트레이로 / 늘 트레이로
   notifications: boolean // 윈도우 알림
   usageStats: boolean // 익명 사용 통계 보내기 (앱을 켠 횟수 등, 개인 정보 없음)
+  discordPresence: boolean | null // 디스코드 프로필에 "MC CubePanel 하는 중" 띄우기 (null = 아직 물어보지 않음)
   language: 'ko' | 'en' | 'zh' // 앱 언어 (처음에는 윈도우 언어를 따른다)
   backupFolder: string // 백업을 저장할 폴더 ('' 이면 기본 위치). 바꿀 때는 changeBackupFolder로 (기존 백업도 같이 옮긴다)
 }
@@ -772,6 +773,7 @@ export interface Api {
   prepareClaim: () => Promise<string | null> // 승인 코드를 미리 만들고 승인 페이지 주소를 돌려준다 (이미 연결돼 있으면 null)
   openClaimPage: () => Promise<void>
   setAppSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
+  shouldAskPresence: () => Promise<boolean> // 디스코드 프로필에 띄울지 지금 물어봐야 하는지
   pickBackupFolder: () => Promise<string | null>
   changeBackupFolder: (folder: string, moveExisting: boolean) => Promise<void> // '' 이면 기본 위치로. moveExisting이면 지금 있는 백업도 새 위치로 옮긴다
   openDataFolder: () => Promise<void>
