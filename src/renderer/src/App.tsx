@@ -3,7 +3,6 @@ import { CopyPlus, FolderOpen, Pencil, Play, Plus, Settings, Square, Trash2 } fr
 import { useCallback, useEffect, useState } from 'react'
 import { SOFTWARE_INFO, type CrashAnalysis, type ServerListItem } from '../../shared-types'
 import CrashDialog from './CrashDialog'
-import PresenceAsk from './PresenceAsk'
 import CreateServer from './CreateServer'
 import Library from './Library'
 import ServerPanel, { type PanelAction } from './ServerPanel'
@@ -143,7 +142,6 @@ export default function App() {
   return (
     <ToastProvider>
       <CrashWatcher servers={servers} />
-      <PresenceAsk />
       <TasksProvider
         servers={servers}
         onCreated={refresh}

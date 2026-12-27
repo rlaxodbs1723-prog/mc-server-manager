@@ -157,7 +157,6 @@ const api: Api = {
   prepareClaim: () => ipcRenderer.invoke('prepareClaim'),
   openClaimPage: () => ipcRenderer.invoke('openClaimPage'),
   setAppSettings: (patch) => ipcRenderer.invoke('setAppSettings', patch),
-  shouldAskPresence: () => ipcRenderer.invoke('shouldAskPresence'),
   pickBackupFolder: () => ipcRenderer.invoke('pickBackupFolder'),
   changeBackupFolder: (folder, moveExisting) => ipcRenderer.invoke('changeBackupFolder', folder, moveExisting),
   openDataFolder: () => ipcRenderer.invoke('openDataFolder'),

@@ -2501,11 +2501,5 @@
   "서버 관리 중": "Managing servers",
   "서버 {0}개 운영 중": "Running {0} servers",
   "서버 운영 중": "Running a server",
-  "{0}명 접속 중": "{0} online",
-  "디스코드에 \"MC CubePanel 하는 중\"을 띄울까요?": "Show \"Playing MC CubePanel\" on Discord?",
-  "내 디스코드 프로필에 서버 종류와 버전, 접속한 사람 수, 켠 시간이 보여요. 서버 이름과 주소는 보이지 않아요. 앱 설정에서 언제든 바꿀 수 있어요.": "Your Discord profile will show the server type and version, how many players are online and how long it has been running. The server name and address are never shown. You can change this anytime in app settings.",
-  "띄우기": "Show it",
-  "프로필에 \"MC CubePanel 하는 중\" 띄우기": "Show \"Playing MC CubePanel\" on my profile",
-  "서버 종류와 버전, 접속한 사람 수, 켠 시간이 보여요. 서버 이름과 주소는 보이지 않아요. 이 컴퓨터에 디스코드 앱이 켜져 있어야 해요.": "Shows the server type and version, players online and uptime. The server name and address are never shown. The Discord app must be running on this computer.",
-  "괜찮아요": "No thanks"
+  "{0}명 접속 중": "{0} online"
 }

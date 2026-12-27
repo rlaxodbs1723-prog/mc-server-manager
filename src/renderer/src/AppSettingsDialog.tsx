@@ -117,20 +117,6 @@ export default function AppSettingsDialog({ onClose }: { onClose: () => void }) 
           </section>
 
           <section>
-            <div className="label">디스코드</div>
-            <label className="reset-row">
-              <span>
-                <b>프로필에 "MC CubePanel 하는 중" 띄우기</b>
-                <span className="hint">서버 종류와 버전, 접속한 사람 수, 켠 시간이 보여요. 서버 이름과 주소는 보이지 않아요. 이 컴퓨터에 디스코드 앱이 켜져 있어야 해요.</span>
-              </span>
-              <span className="switch">
-                <input type="checkbox" checked={s.discordPresence === true} onChange={(e) => set({ discordPresence: e.target.checked })} />
-                <span />
-              </span>
-            </label>
-          </section>
-
-          <section>
             <div className="label">개인 정보</div>
             <label className="reset-row">
               <span>

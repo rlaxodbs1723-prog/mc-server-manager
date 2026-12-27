@@ -42,7 +42,7 @@ import dgram from 'dgram'
 import { execFileSync } from 'child_process'
 import { langFromLocale, translator } from '../src/i18n'
 import { tr as mainTr } from '../src/main/i18n'
-import { refreshPresence, setPresenceWindow, shouldAskPresence, startPresence } from '../src/main/presence'
+import { setPresenceWindow, startPresence } from '../src/main/presence'
 import { getDiscordHook, setDiscordHook, startDiscordNotifications, testDiscordHook } from '../src/main/discord'
 import { BUG_MAX_BYTES, bugFileInfo, bugMessage, previousRunLog, redactLog, sendBugReport } from '../src/main/bugreport'
 import { d1Store, handleDomain } from '../relay/domain.mjs'
@@ -555,7 +555,7 @@ async function quick(): Promise<void> {
       fs.rmSync(dir, { recursive: true, force: true })
     }
   })
-  await check('디스코드 프로필 표시: 켠 경우만, 이름·주소 없이, 서버를 끄거나 설정을 끄면 사라진다', async () => {
+  await check('디스코드 프로필 표시: 이름·주소 없이, 서버를 끄고 창을 닫으면 사라진다', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-presence-'))
     fs.writeFileSync(path.join(dir, 'server-manager.json'), JSON.stringify({ name: '비밀서버이름', software: 'paper', mcVersion: '1.21.1', createdAt: '' }))
     const pipe = process.platform === 'win32' ? `\\\\?\\pipe\\mcsm-test-discord-${process.pid}` : path.join(dir, 'ipc')
@@ -596,21 +596,13 @@ async function quick(): Promise<void> {
     }
     const shown = () => got.filter((g) => g.data.cmd === 'SET_ACTIVITY').map((g) => g.data.args!.activity!)
     try {
-      setAppSettings({ discordPresence: null }) // 시험용 폴더의 설정이 지난 실행에서 남아 있을 수 있다
       startPresence()
-      expect(await shouldAskPresence(), '디스코드가 켜져 있는데 묻지 않아요')
-      await until(() => open === 0)
       emitEvent({ type: 'status', folderPath: dir, state: 'running' })
-      await wait(200)
-      expect(!got.length, '켜지 않았는데 디스코드에 말했어요')
-      setAppSettings({ discordPresence: true })
-      refreshPresence()
       expect(await until(() => shown().length === 1), '프로필에 띄우지 않았어요')
       expect(got[0].op === 0 && got[0].data.client_id === '1570415572871811215', '인사가 잘못됐어요')
       const a = shown()[0]
       expect(/Paper 1\.21\.1/.test(a.details) && /0/.test(a.state ?? '') && !!a.timestamps && a.buttons[0].url === 'https://cubepanel.kr', `내용이 이상해요: ${JSON.stringify(a)}`)
       expect(!JSON.stringify(got).includes('비밀서버이름') && !JSON.stringify(got).includes('mcsm-presence-'), '서버 이름이나 폴더가 나갔어요')
-      expect(!(await shouldAskPresence()), '이미 정했는데 또 물어요')
       emitEvent({ type: 'players', folderPath: dir, players: [] })
       await wait(200)
       expect(shown().length === 1, '바뀐 것이 없는데 또 보냈어요')
@@ -618,12 +610,11 @@ async function quick(): Promise<void> {
       expect(await until(() => open === 0), '서버를 껐는데 계속 떠 있어요')
       setPresenceWindow(true)
       expect(await until(() => shown().length === 2) && !shown()[1].timestamps, '창을 보고 있을 때 띄우지 않았어요')
-      setAppSettings({ discordPresence: false })
-      refreshPresence()
-      expect(await until(() => open === 0), '설정을 껐는데 계속 떠 있어요')
+      setPresenceWindow(false)
+      expect(await until(() => open === 0), '창을 닫았는데 계속 떠 있어요')
     } finally {
       setPresenceWindow(false)
-      delete process.env.MCSM_DISCORD_IPC
+      // MCSM_DISCORD_IPC는 지우지 않는다: 뒤의 시험이 서버를 켤 때 진짜 디스코드에 띄우지 않게
       delete process.env.MCSM_PRESENCE_WAIT_MS
       socks.forEach((s) => s.destroy()) // 실패했을 때 연결이 남아 있으면 닫히지 않는다
       await new Promise((r) => server.close(r))

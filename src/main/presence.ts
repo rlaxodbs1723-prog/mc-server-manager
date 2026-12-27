@@ -6,7 +6,6 @@ import path from 'path'
 import { randomUUID } from 'crypto'
 import { getPlayers, getStartedAt, onServerEvent } from './runner'
 import { readServerInfo } from './servers'
-import { getAppSettings } from './appsettings'
 import { tr } from './i18n'
 import { SOFTWARE_INFO } from '../shared-types'
 
@@ -65,7 +64,6 @@ let lastSent = ''
 
 // 지금 보여 줄 것. 서버가 켜져 있거나 창을 보고 있을 때만 (트레이에만 있을 때 하루 종일 떠 있지 않게)
 export function currentActivity(): Activity | null {
-  if (getAppSettings().discordPresence !== true) return null
   const servers = [...up.keys()]
   const base = { assets: { large_image: `${SITE}/icon.png`, large_text: 'MC CubePanel' }, buttons: [{ label: tr('MC CubePanel 받기'), url: SITE }] }
   if (!servers.length) return windowOpen ? { details: tr('서버 관리 중'), ...base } : null
@@ -107,7 +105,7 @@ async function connect(): Promise<void> {
   const s = await openPipe()
   connecting = false
   if (!s) return retryLater()
-  if (!currentActivity()) return void s.destroy() // 붙는 사이에 끄거나 서버가 꺼졌다
+  if (!currentActivity()) return void s.destroy() // 붙는 사이에 서버가 꺼지거나 창을 닫았다
   sock = s
   let buf = Buffer.alloc(0)
   s.on('data', (d: Buffer) => {
@@ -167,14 +165,6 @@ export function setPresenceWindow(open: boolean): void {
   if (windowOpen === open) return
   windowOpen = open
   refreshPresence()
-}
-
-// 아직 물어본 적이 없고 디스코드가 켜져 있으면 true (한 번만 물어본다)
-export async function shouldAskPresence(): Promise<boolean> {
-  if (getAppSettings().discordPresence !== null) return false
-  const s = await openPipe()
-  s?.destroy()
-  return !!s
 }
 
 export function startPresence(): void {
