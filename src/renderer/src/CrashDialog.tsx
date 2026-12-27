@@ -30,7 +30,12 @@ export default function CrashDialog({ name, folderPath, analysis, onClose }: Pro
 
         <section>
           <div className="label">원인</div>
-          <p className="crash-cause">{a.cause}</p>
+          {/* 줄마다 따로 그려야 번역도 줄마다 된다 */}
+          {a.cause.split('\n').map((line, i) => (
+            <p className="crash-cause" key={i}>
+              {line}
+            </p>
+          ))}
         </section>
 
         {a.excerpt && (

@@ -19,7 +19,12 @@ const has = (c: Ctx, re: RegExp): RegExpMatchArray | null => c.text.match(re)
 const toProject = (id: string): string => (/^fabric-(?!api$|language)/.test(id) ? 'fabric-api' : id)
 
 // 빠졌거나 버전이 안 맞는 모드들 (언어와 상관없는 줄만 읽는다)
-function depsOf(c: Ctx): Omit<CrashDep, 'installedFile'>[] {
+const LOADERS: Record<string, string> = { forge: 'Forge', neoforge: 'NeoForge', fabricloader: 'Fabric Loader', quilt_loader: 'Quilt Loader' }
+const depsOf = (c: Ctx): Omit<CrashDep, 'installedFile'>[] => allDeps(c).filter((d) => !LOADERS[d.id] && !/^(minecraft|java)$/.test(d.id)).slice(0, 8)
+// 서버의 로더(NeoForge 등) 자체가 모드가 원하는 버전이 아닌 것
+const loaderDepsOf = (c: Ctx): Omit<CrashDep, 'installedFile'>[] => allDeps(c).filter((d) => LOADERS[d.id] && !d.breaks)
+
+function allDeps(c: Ctx): Omit<CrashDep, 'installedFile'>[] {
   const out = new Map<string, Omit<CrashDep, 'installedFile'>>()
   const add = (d: Omit<CrashDep, 'installedFile'>): void => {
     if (!out.has(d.id + '|' + d.breaks)) out.set(d.id + '|' + d.breaks, d)
@@ -54,12 +59,23 @@ function depsOf(c: Ctx): Omit<CrashDep, 'installedFile'>[] {
   for (const m of c.text.matchAll(/Could not load (?:plugin )?'(?:plugins[\\/])?([^'\n]+?)(?:\.jar)?'[\s\S]{0,600}?(?:Unknown\/missing dependency plugins: \[([^\]]+)\]|UnknownDependencyException:? (?!Unknown\/)(?:Unknown dependency )?([\w -]+))/g))
     for (const dep of (m[2] ?? m[3] ?? '').split(/,\s*/).map((x) => x.trim()).filter(Boolean))
       add({ id: dep, requiredBy: m[1], missing: true, breaks: false })
-  return [...out.values()].filter((d) => !/^(minecraft|java|fabricloader|forge|neoforge|quilt_loader)$/.test(d.id)).slice(0, 8)
+  return [...out.values()]
 }
 
 // 모드 ID로 로그에 적힌 이름을 찾는다: "Mod 'Xaero's Minimap' (xaerominimap)" / "모드 'Xaero's Minimap' (xaerominimap)"
 const titleOf = (c: Ctx, id: string): string =>
   c.text.match(new RegExp(`(?:Mod|모드) '([^\\n]+?)' \\(${id.replace(/[-]/g, '\\-')}\\)`))?.[1] ?? id
+
+// 로그의 버전 범위를 읽기 쉽게: "[3.2.2,)"·">=0.43.1" → "3.2.2 이상". 모르는 모양은 적힌 그대로
+function rangeText(id: string, range: string | undefined): string {
+  if (!range || /^[[(],[\])]$/.test(range)) return id
+  const m = range.match(/^([[(])([^,\])]*)(,?)([^,\])]*)([\])])$/)
+  if (m && m[2] && m[3] && !m[4]) return m[1] === '[' ? `${id} (${m[2]} 이상)` : `${id} (${m[2]} 초과)`
+  if (m && m[2] && !m[3]) return `${id} (${m[2]})`
+  if (m && !m[2] && m[4]) return m[5] === ']' ? `${id} (${m[4]} 이하)` : `${id} (${m[4]} 미만)`
+  const ge = range.match(/^>=([\w.+-]+)$/)
+  return ge ? `${id} (${ge[1]} 이상)` : `${id} (${range})`
+}
 
 // 위에서부터 먼저 맞는 것을 쓴다. 구체적인 원인일수록 위에 둔다.
 // 월드·플레이어 파일(NBT)을 읽다가 깨진 걸 만났을 때의 오류. 컴퓨터가 갑자기 꺼지면서 저장 중이던 파일이 깨지면 생긴다
@@ -131,15 +147,32 @@ const RULES: Rule[] = [
   },
   (c) => {
     const deps = depsOf(c)
-    if (!deps.length && !has(c, /Incompatible mods? (?:found|set)|Missing or unsupported mandatory dependencies|ModResolutionException|Mod resolution failed|MissingModsException/i)) return null
-    // 모드 이름은 말하지 않는다. 거의 모든 모드가 쓰는 기본 라이브러리(Fabric API 등)가 빠진 경우만 알려 준다
+    if (!deps.length && !loaderDepsOf(c).length && !has(c, /Incompatible mods? (?:found|set)|Missing or unsupported mandatory dependencies|ModResolutionException|Mod resolution failed|MissingModsException/i)) return null
+    // 서버가 로그에 "이게 없다"고 직접 적은 모드만 이름을 알려 준다 (원인일 것 같은 의심 모드 이름은 말하지 않는다)
     const BASE: Record<string, string> = { 'fabric-api': 'Fabric API', qsl: 'QSL', 'quilted-fabric-api': 'Quilted Fabric API' }
     const lines = deps
       .filter((d) => BASE[d.id] && !d.breaks)
       .map((d) => `${BASE[d.id]}${d.missing ? '가 설치돼 있지 않아요' : ' 버전이 맞지 않아요'}. 대부분의 모드가 필요로 하는 기본 모드예요.`)
+    const oldForge = !!has(c, /MissingModsException/) // 없는 것과 버전이 다른 것을 구분해서 찍지 않는다
+    const names = deps
+      .filter((d) => !BASE[d.id] && !d.breaks)
+      .map((d) => {
+        const what = rangeText(d.id, d.range)
+        if (oldForge) return `${what} · ${d.requiredBy}에 필요 · 없거나 버전이 안 맞음`
+        return d.missing ? `${what} · ${d.requiredBy}에 필요 · 없음` : `${what} · ${d.requiredBy}에 필요 · 버전이 안 맞음`
+      })
+    // 로더 버전 때문이면 서버 설정에서 바꾸라고 알려 준다. "몇 이상"만 적혀 있으면 지금 것이 낮은 것이다
+    const loader = loaderDepsOf(c)
+    if (loader.length) {
+      const label = LOADERS[loader[0].id]
+      const low = loader.every((d) => /^([[(][^,\])]+,\)|>=[\w.+-]+)$/.test(d.range ?? ''))
+      lines.push(low ? `서버의 ${label} 버전이 낮아요. 설정 → 버전에서 새 버전으로 바꿔 주세요.` : `서버의 ${label} 버전이 맞지 않아요. 설정 → 버전에서 다른 버전으로 바꿔 주세요.`)
+      for (const d of loader) lines.push(`${rangeText(LOADERS[d.id], d.range)} · ${d.requiredBy}에 필요 · 버전이 안 맞음`)
+    }
+    if (names.length) lines.push('아래 이름으로 찾아서 이 서버 버전에 맞는 것을 넣어 주세요.', ...names)
     return {
       title: /Could not load (?:plugin )?'/.test(c.text) ? '필요한 플러그인이 없거나 버전이 맞지 않아요' : '모드끼리 맞지 않거나 필요한 모드가 없어요',
-      cause: lines.length ? [...new Set(lines)].slice(0, 6).join('\n') : '어떤 모드가 필요로 하는 다른 모드가 없거나, 버전이 맞지 않아요.',
+      cause: lines.length ? [...new Set(lines)].join('\n') : '어떤 모드가 필요로 하는 다른 모드가 없거나, 버전이 맞지 않아요.',
       fixes: deps.length
         ? ['아래 "필요한 모드"에서 설치·업데이트를 눌러 주세요.', '그래도 안 되면 아래 의심 모드를 꺼 주세요.']
         : ['모드 탭에서 빠진 모드를 검색해서 설치해 주세요.', '모드 탭 → 업데이트 확인으로 모두 최신으로 맞춰 보세요.'],

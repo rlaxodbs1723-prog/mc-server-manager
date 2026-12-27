@@ -2501,5 +2501,15 @@
   "서버 관리 중": "Managing servers",
   "서버 {0}개 운영 중": "Running {0} servers",
   "서버 운영 중": "Running a server",
-  "{0}명 접속 중": "{0} online"
+  "{0}명 접속 중": "{0} online",
+ "아래 이름으로 찾아서 이 서버 버전에 맞는 것을 넣어 주세요.": "Search for these names and add the version that matches this server.",
+ "{0} · {1}에 필요 · 없음": "{0} · needed by {1} · missing",
+ "{0} · {1}에 필요 · 버전이 안 맞음": "{0} · needed by {1} · wrong version",
+ "{0} · {1}에 필요 · 없거나 버전이 안 맞음": "{0} · needed by {1} · missing or wrong version",
+ "{0} ({1} 이상)": "{0} ({1} or later)",
+ "{0} ({1} 초과)": "{0} (later than {1})",
+ "{0} ({1} 이하)": "{0} ({1} or earlier)",
+ "{0} ({1} 미만)": "{0} (earlier than {1})",
+ "서버의 {0} 버전이 낮아요. 설정 → 버전에서 새 버전으로 바꿔 주세요.": "The server's {0} version is too old. Switch to a newer one in Settings → Version.",
+ "서버의 {0} 버전이 맞지 않아요. 설정 → 버전에서 다른 버전으로 바꿔 주세요.": "The server's {0} version doesn't match. Switch to a different one in Settings → Version."
 }
