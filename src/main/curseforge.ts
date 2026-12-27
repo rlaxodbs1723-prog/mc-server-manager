@@ -33,7 +33,29 @@ export function removeCurseForgeKey(): void {
   fs.rmSync(keyFile(), { force: true })
 }
 
+// 받은 답을 잠깐 기억한다: 검색 한 번에 모드마다 파일 목록을 물어봐서(어느 사이트가 더 새것인지) 요청이 많이 나간다.
+// 중계 서버의 하루 요청 한도를 아끼려고, 중계 서버가 기억하는 시간(relay/cf.mjs의 cacheSeconds)만큼 앱도 기억한다
+const MEMO_MAX = 100
+const memo = new Map<string, { until: number; text: Promise<string> }>()
+const memoMs = (url: string): number => (url.startsWith('/mods/search?') ? 10 * 60_000 : /^\/mods\/\d/.test(url) ? 15 * 60_000 : 0)
+
 async function call<T>(url: string, key: string = apiKey(), body?: unknown): Promise<T> {
+  const ms = body ? 0 : memoMs(url)
+  if (!ms) return JSON.parse(await ask(url, key, body)) as T
+  const id = `${key === VIA_RELAY ? RELAY : API}${url}`
+  let m = memo.get(id)
+  if (!m || Date.now() >= m.until) {
+    const fresh = { until: Date.now() + ms, text: ask(url, key) } // 답을 기다리는 동안 같은 걸 또 물으면 같이 기다린다
+    m = fresh
+    memo.delete(id)
+    memo.set(id, fresh)
+    fresh.text.catch(() => memo.get(id) === fresh && memo.delete(id)) // 실패는 기억하지 않는다
+    if (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value as string) // 가장 오래된 것부터 버린다
+  }
+  return JSON.parse(await m.text) as T // 매번 새로 풀어서, 받은 쪽이 고쳐도 기억한 것은 그대로다
+}
+
+async function ask(url: string, key: string, body?: unknown): Promise<string> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 20000)
   try {
@@ -49,7 +71,9 @@ async function call<T>(url: string, key: string = apiKey(), body?: unknown): Pro
     if (res.status === 401 || res.status === 403)
       throw new Error(key === VIA_RELAY ? 'CurseForge를 지금 쓸 수 없어요. Modrinth에서 찾아 주세요. (앱을 업데이트하면 다시 될 수 있어요)' : 'CurseForge API 키가 맞지 않아요.')
     if (!res.ok) throw new Error(`CurseForge에서 오류가 났어요 (${res.status}).`)
-    return (await res.json()) as T
+    const text = await res.text()
+    JSON.parse(text) // 깨진 답은 여기서 걸러야 기억하지 않는다
+    return text
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw new Error('CurseForge 응답이 너무 느려요. 잠시 뒤에 다시 해 보세요.')
     throw e

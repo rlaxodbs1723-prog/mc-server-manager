@@ -31,6 +31,9 @@ const shortDate = (at: string): string => {
   return Number.isNaN(d.getTime()) ? at : d.toLocaleDateString()
 }
 
+// 새 글 빨간 점용 확인 간격. 앱 수백 개가 묻는 거라 중계 서버의 하루 요청 한도를 아끼려고, 창이 보일 때만 30분에 한 번 묻는다
+const CHECK_MS = 30 * 60_000
+
 type Tab = 'notices' | 'patches' | 'replies'
 
 // 타이틀바의 알림함 버튼: 누르면 버튼 아래에 공지, 패치노트, 버그 제보 답장 패널이 열린다. 새 글이 있으면 빨간 점
@@ -59,22 +62,31 @@ export default function InboxButton() {
   }, [show])
 
   const loadReports = () => window.api.getMyBugReports().then(setReports).catch(() => undefined)
-  const loadBox = (fresh = false) =>
-    window.api
+  const asked = useRef(0) // 마지막으로 물은 때
+  const loadBox = (fresh = false) => {
+    asked.current = Date.now()
+    return window.api
       .getInbox(fresh)
       .then((b) => {
         setBox(b)
         setError('')
       })
       .catch((e) => setError(cleanError(e)))
+  }
 
   useEffect(() => {
-    loadBox()
+    // 트레이에 있거나 최소화돼 있으면 묻지 않고, 창이 다시 보일 때 30분이 지났으면 바로 묻는다
+    const check = (): void => {
+      if (document.visibilityState === 'visible' && Date.now() - asked.current >= CHECK_MS) void loadBox()
+    }
+    check()
+    document.addEventListener('visibilitychange', check)
     loadReports()
-    const t = setInterval(() => loadBox(), 10 * 60_000) // 새 글 빨간 점용
+    const t = setInterval(check, 60_000)
     const off = window.api.onBugReplies(loadReports)
     return () => {
       clearInterval(t)
+      document.removeEventListener('visibilitychange', check)
       off()
     }
   }, [])
