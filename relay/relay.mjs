@@ -9,6 +9,7 @@ import { KINDS, PORT_MAX, PORT_MIN, TICKET_TTL_MS, ownerOf, signTicket, verifyRe
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
 const DEFAULT_HOST = 'relay.cubepanel.kr'
 const MAX_OWNERS_PER_IP = 10 // 같은 인터넷 주소로 받을 수 있는 서버(열쇠) 수. 한 집에서 여러 명이 쓰는 경우를 생각해 넉넉히
+const OWNER_WINDOW_MS = 24 * 3600_000 // 위 제한은 최근 하루 안에 켠 서버만 센다. 지웠거나 안 켜는 서버까지 세면 새 서버가 14일 동안 막힌다
 const DEFAULT_MAX_ACTIVE = 60 // 최근 1시간 안에 쓴 서버 수 상한. 넘으면 새 서버는 'full' (앱은 playit으로 넘어간다)
 const IDLE_DAYS = 14 // 이만큼 안 쓰면 포트를 돌려받는다
 const PURGE_LIMIT = 20
@@ -37,9 +38,9 @@ export function d1RelayStore(db) {
       await init()
       return (await db.prepare('SELECT kind, port FROM relay_leases WHERE owner = ?').bind(owner).all()).results ?? []
     },
-    async ownersByIp(ip) {
+    async ownersByIp(ip, since) {
       await init()
-      return (await db.prepare('SELECT COUNT(DISTINCT owner) AS n FROM relay_leases WHERE ip = ?').bind(ip).first())?.n ?? 0
+      return (await db.prepare('SELECT COUNT(DISTINCT owner) AS n FROM relay_leases WHERE ip = ? AND last_seen > ?').bind(ip, since).first())?.n ?? 0
     },
     async activeOwners(since) {
       await init()
@@ -144,7 +145,7 @@ export async function handleRelay(req, env, storeOverride) {
   const have = new Map((await store.leasesOf(owner)).map((r) => [r.kind, r.port]))
   if (!have.size) {
     // 처음 오는 서버: 같은 인터넷 주소로 너무 많거나, 전체가 꽉 찼으면 거절한다
-    if ((await store.ownersByIp(ip)) >= MAX_OWNERS_PER_IP) return json({ error: 'limit' }, 200)
+    if ((await store.ownersByIp(ip, now - OWNER_WINDOW_MS)) >= MAX_OWNERS_PER_IP) return json({ error: 'limit' }, 200)
     if ((await store.activeOwners(now - 3600_000)) >= (Number(env.RELAY_MAX_ACTIVE) || DEFAULT_MAX_ACTIVE)) return json({ error: 'full' }, 200)
   }
   const ports = {}

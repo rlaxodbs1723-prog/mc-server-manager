@@ -93,6 +93,10 @@ try {
   const over = await lease(env, 20, ['java'], '9.9.9.9') // 11번째
   expect(lastOk.ok && over.error === 'limit', `주소당 제한: ${JSON.stringify(over)}`)
   expect((await lease(env, 10, ['java'], '9.9.9.9')).ok, '이미 가진 서버가 막혔어요')
+  // 어제보다 전에 켠 서버는 세지 않는다 (지운 서버가 자리를 차지해서 새 서버가 막히던 문제)
+  db.raw.prepare('UPDATE relay_leases SET last_seen = ? WHERE owner = ?').run(Date.now() - 25 * 3600_000, lastOk.owner)
+  expect((await lease(env, 20, ['java'], '9.9.9.9')).ok, '안 쓰는 서버가 자리를 차지해서 새 서버가 막혔어요')
+  expect((await lease(env, 21, ['java'], '9.9.9.9')).error === 'limit', '최근에 켠 서버가 10개인데 더 받아 줬어요')
 
   // 전체 동시 상한
   const env2 = { DB: fakeD1(), RELAY_SECRET: SECRET, RELAY_MAX_ACTIVE: '2' }
