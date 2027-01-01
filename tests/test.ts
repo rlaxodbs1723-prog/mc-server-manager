@@ -37,6 +37,7 @@ import { curseForgeKeySource, getFile, hasCurseForgeKey, mapFiles, removeCurseFo
 import { autoBackupBeforeStart, backupBase, backupRoot, changeBackupFolder, copyTree, createBackup, isExternalProbe, deleteBackup, getBackupSettings, listBackups, restoreBackup, setBackupSettings } from '../src/main/backup'
 import { analyzeCrash, analyzeJoinFailure, jvmCrash, missingWorldMods, noteWake } from '../src/main/crash'
 import { ageBucket, crashSlug, createFailSlug, mcBucket, memBucket, modBucket, sendSlowly } from '../src/main/usage'
+import { addTime, initUptime, upBucket, uptimeStarted, uptimeStopped } from '../src/main/uptime'
 import { inFabricRange, inMavenRange } from '../src/main/modversion'
 import http from 'http'
 import dgram from 'dgram'
@@ -346,6 +347,33 @@ async function quick(): Promise<void> {
     const got = (r.wrong ?? []).map((w) => `${w.mod}:${w.id}:${w.have}:${w.file ?? '-'}`).sort().join(' ')
     expect(got === 'BAD:forge:47.2.0:- BAD:lib:2.5.0:lib.jar BAD:minecraft:1.20.1:bad.jar' && !r.missing.length, `Forge 버전 점검: ${got} ${JSON.stringify(r.missing)}`)
     fs.rmSync(dir, { recursive: true, force: true })
+  })
+  await check('켜 둔 시간: 구간으로만 세고, 절전은 빼고, 켠 채 앱이 꺼지면 다음에 보낸다', async () => {
+    const edge: [number, string][] = [[0, 'lt10m'], [9.9, 'lt10m'], [10, '10-30m'], [30, '30-60m'], [60, '1-3h'], [180, '3-6h'], [360, '6-12h'], [720, '12-24h'], [1440, '24hp']]
+    for (const [m, want] of edge) expect(upBucket(m) === want, `${m}분 → ${upBucket(m)}`)
+    const file = path.join(process.env.TEST_HOME!, 'uptime.json')
+    const sent: string[] = []
+    const send = async (e: string): Promise<void> => void sent.push(e)
+    fs.rmSync(file, { force: true })
+    initUptime(send)
+    const t0 = Date.now()
+    uptimeStarted('a', t0)
+    uptimeStarted('a', t0 + 1000) // "켜짐"이 두 번 와도 처음부터 다시 세지 않는다
+    for (let i = 1; i <= 40; i++) addTime(t0 + i * 60_000)
+    addTime(t0 + 40 * 60_000 + 8 * 3600_000) // 8시간 절전
+    uptimeStopped('b', t0, send) // 다 켜지기 전에 꺼진 서버
+    uptimeStopped('a', t0 + 41 * 60_000 + 8 * 3600_000, send)
+    await sleep(20)
+    expect(sent.join() === 'up-30-60m', `보낸 것: ${sent.join()}`)
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).done.length === 0, '보낸 뒤에 기록이 남았어요')
+    // 켠 채로 컴퓨터가 꺼졌고, 못 보낸 것도 하나 있었다. 이상한 값은 버린다
+    fs.writeFileSync(file, JSON.stringify({ on: [2 * 3600_000, 'x'], done: ['lt10m', 'lt10m', '../나쁜 값'] }))
+    sent.length = 0
+    initUptime(send)
+    await sleep(20)
+    expect(sent.sort().join() === 'up-1-3h,up-lt10m,up-lt10m', `다음에 켤 때 보낸 것: ${sent.join()}`)
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).done.length === 0, '다음에 또 보내게 돼요')
+    fs.rmSync(file, { force: true })
   })
   await check('통계 보내기: 한꺼번에 불러도 하나씩 보내고, 거절(429)되면 다시 보내고, 사이트가 막혀도 멈추지 않는다', async () => {
     const real = globalThis.fetch

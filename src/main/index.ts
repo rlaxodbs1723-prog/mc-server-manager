@@ -23,6 +23,7 @@ import { getBedrockManage, runBedrockAction } from './bedrockmanage'
 import { getBedrockExperiments, setBedrockExperiment, setBedrockHardcore } from './bedrockexperiments'
 import { checkBedrockUpdate, importBedrockWorld, installBedrockHit, updateBedrock } from './bedrockops'
 import { searchBedrockStore } from './curseforge'
+import { initUptime } from './uptime'
 import { createFailSlug, initUsageState, track as trackUsage, trackOnce, trackOpen } from './usage'
 // 기능 사용 통계: 이 기능을 쓸 때 "썼다"는 신호만 보낸다 (내용은 보내지 않는다)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -851,6 +852,7 @@ app.whenReady().then(async () => {
   step('share-client', () => initShareClient())
   void refreshAccount() // 저장된 로그인이 아직 살아 있는지
   trackOpen() // 켠 횟수·앱 버전·설치 후 며칠째인지(구간)
+  initUptime() // 지난번에 못 보낸 "서버를 켜 둔 시간" 구간
   // 버그 제보 답장: 켜고 1분 뒤, 그 뒤로 30분마다 묻는다
   const replies = (): void => void checkBugReplies(() => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('bugReplies')))
   setTimeout(replies, 60_000)

@@ -101,6 +101,7 @@ const MKWHY = { lock: '파일이 잠김(백신 등)', space: '디스크 부족',
 const mkName = (k) => { const i = k.indexOf('-'); const a = k.slice(0, i), c = k.slice(i + 1); return (MKSTEP[a] || a) + ' · ' + (MKWHY[c] || c) }
 const ERRL = { memory: '메모리 부족', port: '포트가 이미 쓰이는 중', java: '자바 버전이 안 맞음', 'missing-dep': '필요한 모드·플러그인이 없음', duplicate: '같은 모드가 두 번', 'client-mod': '클라이언트용 모드가 서버에 있음', 'version-mismatch': '버전이 안 맞는 모드', datapack: '데이터팩 문제', world: '월드·플레이어 파일 문제', hang: '서버가 멈춤', loop: '무한 반복', plugin: '플러그인 오류', 'pc-memory': '컴퓨터 메모리 부족', 'jvm-crash': '자바가 튕김', silent: '이유 없이 꺼짐', sleep: '절전에서 깨어남', shutdown: '컴퓨터를 끔', disk: '저장 공간 부족', 'java-args': '자바 옵션 잘못', 'server-file': '서버 파일 없음·깨짐', 'world-lock': '월드를 다른 곳에서 쓰는 중', config: '모드 설정 파일 깨짐', other: '그 밖의 원인' }
 const AGEL = { d0: '설치 첫날', 'd1-7': '설치 1~7일째', 'd8-30': '설치 8~30일째', d31p: '설치 31일째 이후', old: '이 통계 전부터 쓰던 사용자' }
+const UPL = [['lt10m', '10분 미만'], ['10-30m', '10~30분'], ['30-60m', '30분~1시간'], ['1-3h', '1~3시간'], ['3-6h', '3~6시간'], ['6-12h', '6~12시간'], ['12-24h', '12~24시간'], ['24hp', '하루 넘게']]
 const CFGL = { mem: '서버 메모리', mc: '마인크래프트 버전', mods: '모드 수', pack: '모드팩 여부', port: '서버 포트', xplay: '자바+배드락 같이 접속' }
 const CFGV = { mem: { le2: '2GB 이하', '3-4': '3~4GB', '5-6': '5~6GB', '7-8': '7~8GB', '9p': '9GB 이상', unknown: '모름' }, mods: { '0': '없음', '1-10': '1~10개', '11-50': '11~50개', '51-150': '51~150개', '151p': '151개 이상' }, pack: { pack: '모드팩', plain: '일반 서버' }, port: { default: '기본 포트', custom: '직접 정한 포트' }, xplay: { on: '켜 둠' } }
 const SERL = { opens: '앱 켠 횟수', starts: '서버 켠 횟수', creates: '서버 만든 횟수', visits: '사이트 방문', ok: '서버 켜기 성공', fail: '서버 켜기 실패', crash: '서버 튕김' }
@@ -304,6 +305,15 @@ function render(d) {
 
     // 앱 사용: 설정 분포 덧붙이기
     let g = ''
+    const up = Object.fromEntries(U.upRows || [])
+    const upAll = UPL.reduce((n, x) => n + (up[x[0]] || 0), 0)
+    g += '<h2>서버를 한 번 켜면 얼마나 켜 두나 (30일)</h2><div class="card">' + (upAll ? list(UPL.map((x) => [x[1], up[x[0]] || 0]), 'var(--green)') : '<p style="margin:0;color:var(--t3);font-size:13px">1.4.11부터 모여요.</p>')
+    if (upAll) {
+      let n = 0
+      const mid = UPL.find((x) => (n += up[x[0]] || 0) * 2 >= upAll)
+      g += small('꺼진 서버 ' + fmt(upAll) + '번 기준, 가운데 값은 <b>' + mid[1] + '</b>이에요. 서버가 꺼질 때 세요. 켠 채로 컴퓨터를 끄면 다음에 앱을 켤 때 세고, 절전으로 멈춰 있던 시간은 빼요.')
+    }
+    g += '</div>'
     const cfg = I.cfg || {}
     const kinds = ['mem', 'mc', 'mods', 'pack', 'xplay'].filter((k) => cfg[k])
     if (kinds.length) {

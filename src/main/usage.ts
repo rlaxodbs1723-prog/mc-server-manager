@@ -13,10 +13,11 @@ import { getAppSettings } from './appsettings'
 
 const COUNT_URL = 'https://cubepanel.goatcounter.com/count'
 
-export function track(event: string): void {
-  if (!app.isPackaged || process.env.MCSM_NO_USAGE) return // 개발·테스트 중에는 세지 않는다
-  if (!getAppSettings().usageStats) return
-  sendSlowly(event)
+// 돌려주는 약속은 보내기가 끝나면 풀린다 (기다리지 않아도 된다)
+export function track(event: string): Promise<void> {
+  if (!app.isPackaged || process.env.MCSM_NO_USAGE) return Promise.resolve() // 개발·테스트 중에는 세지 않는다
+  if (!getAppSettings().usageStats) return Promise.resolve()
+  return sendSlowly(event)
 }
 
 // 서버를 켤 때처럼 한꺼번에 여러 개를 보내면 GoatCounter가 일부를 거절한다(429, 1초에 4개까지). 줄을 세워 조금씩 보내고, 거절되면 쉬었다 다시 보낸다
@@ -192,4 +193,4 @@ export function trackOnce(step: 'open' | 'create' | 'start' | 'reach'): void {
 }
 
 // 서버가 다 켜졌는지·켜다가 튕겼는지·켜진 뒤 튕겼는지를 앱 버전별로 센다 (새 버전이 뭔가 깨뜨렸는지 보려고)
-export const trackHealth = (kind: 'ok' | 'fail' | 'crash'): void => track(`${kind}-${app.getVersion()}`)
+export const trackHealth = (kind: 'ok' | 'fail' | 'crash'): void => void track(`${kind}-${app.getVersion()}`)
