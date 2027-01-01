@@ -77,8 +77,21 @@ export async function prepareClaim(): Promise<string | null> {
   return (claimUrl = `https://playit.gg/claim/${code}`)
 }
 
+// playit 쪽이 고장 났거나 연결이 안 될 때 (사용자가 승인을 안 한 것과 구별한다: 이때만 자체 중계로 연다)
+export class PlayitDown extends Error {}
+const DOWN_MS = 60_000 // 승인을 기다리는 동안 playit이 이만큼 계속 답하지 않으면 고장으로 본다
+
 // 브라우저에서 승인 받기: 코드를 만들고 승인 페이지를 연 뒤, 승인될 때까지 기다렸다가 키를 받아 저장한다
-export async function linkTunnel(timeoutMs = LINK_TIMEOUT_MS, signal?: AbortSignal): Promise<void> {
+// 서버 여러 개에서 같이 눌러도 승인은 한 번만 받는다 (같은 코드로 키를 두 번 받으려다 실패하지 않게)
+let linking: Promise<void> | null = null
+export function linkTunnel(): Promise<void> {
+  if (linking) {
+    void openClaimPage().catch(() => undefined) // 브라우저 창을 닫고 다시 누른 경우
+    return linking
+  }
+  return (linking = link().finally(() => (linking = null)))
+}
+async function link(): Promise<void> {
   if (process.platform !== 'win32') throw new Error('터널 기능은 아직 Windows에서만 지원해요.')
   if (tunnelLinked()) return
   if (FAKE_LINK) {
@@ -90,15 +103,19 @@ export async function linkTunnel(timeoutMs = LINK_TIMEOUT_MS, signal?: AbortSign
     }
     throw new Error('시험용 승인 대기가 끝났어요.')
   }
-  await prepareClaim()
+  await prepareClaim().catch((e) => {
+    throw new PlayitDown(String((e as Error)?.message ?? e))
+  })
   const code = pendingCode as string
   await shell.openExternal(`https://playit.gg/claim/${code}`).catch(() => undefined) // 브라우저가 안 열려도 화면의 주소로 승인할 수 있다
-  const end = Date.now() + timeoutMs
+  const end = Date.now() + LINK_TIMEOUT_MS
+  let lastAnswer = Date.now()
   try {
     for (;;) {
       if (Date.now() > end) throw new Error('playit 승인을 기다리다 시간이 지났어요. 다시 해 주세요.')
-      if (signal?.aborted) throw new Error('playit 승인 기다리기를 그만뒀어요.')
-      const state = await claimSetup(code).catch(() => 'WaitingForUser')
+      const state = await claimSetup(code).catch(() => null)
+      if (state != null) lastAnswer = Date.now()
+      else if (Date.now() - lastAnswer > DOWN_MS) throw new PlayitDown('playit이 답하지 않아요.')
       if (state === 'UserAccepted') break
       if (state === 'UserRejected') throw new Error('playit 승인을 거절했어요.')
       await sleep(2000)
@@ -110,29 +127,11 @@ export async function linkTunnel(timeoutMs = LINK_TIMEOUT_MS, signal?: AbortSign
     claimUrl = null
   }
   pendingCode = null
-  const { secret_key } = await call<{ secret_key: string }>('/claim/exchange', { code })
+  const { secret_key } = await call<{ secret_key: string }>('/claim/exchange', { code }).catch((e) => {
+    throw new PlayitDown(String((e as Error)?.message ?? e))
+  })
   fs.mkdirSync(dir(), { recursive: true })
   fs.writeFileSync(secretFile(), secret_key)
-}
-
-// 중계로 연 사람에게 playit 연결을 권하는 것은 7일에 한 번만 (서버를 켤 때마다 브라우저가 열리면 귀찮다)
-const OFFER_EVERY_MS = 7 * 24 * 60 * 60 * 1000
-const offerFile = (): string => path.join(dir(), 'offer.json')
-export function playitOfferDue(): boolean {
-  if (process.platform !== 'win32' || tunnelLinked()) return false
-  try {
-    return Date.now() - (JSON.parse(fs.readFileSync(offerFile(), 'utf8')).at ?? 0) > OFFER_EVERY_MS
-  } catch {
-    return true
-  }
-}
-export function markPlayitOffered(): void {
-  try {
-    fs.mkdirSync(dir(), { recursive: true })
-    fs.writeFileSync(offerFile(), JSON.stringify({ at: Date.now() }))
-  } catch {
-    // 못 써도 다음에 한 번 더 권할 뿐
-  }
 }
 
 export function unlinkTunnel(): void {

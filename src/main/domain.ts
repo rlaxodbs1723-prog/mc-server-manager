@@ -201,7 +201,7 @@ export const domainProblem = (folderPath: string): string | undefined => problem
 
 // 서버를 켤 때: 이름 주소가 있으면 현재 IP·포트로 갱신하고 주소(host)를 돌려준다. 없거나 실패하면 null (서버 열기에는 영향이 없다)
 // tunnelAddress가 있으면 IP 대신 그 터널로 이어 준다
-export async function refreshDomain(folderPath: string, tunnelAddress?: string, opts: { geyser?: boolean } = {}): Promise<string | null> {
+export async function refreshDomain(folderPath: string, tunnelAddress?: string, opts: { geyser?: boolean; relay?: boolean } = {}): Promise<string | null> {
   const d = readServerInfo(folderPath).domain
   if (!d) {
     problems.delete(folderPath)
@@ -209,11 +209,11 @@ export async function refreshDomain(folderPath: string, tunnelAddress?: string, 
   }
   try {
     const bedrock = isBedrock(folderPath)
-    // 배드락은 터널 주소로 이름을 이어 줄 수 없다 (SRV를 못 읽는다)
-    if (bedrock && tunnelAddress) return null
+    // 배드락은 playit 주소로 이름을 이어 줄 수 없다 (SRV를 못 읽는다). 자체 중계는 이름이 중계 서버 IP를 가리키게 해서 된다 (포트는 접속자가 적는다)
+    if (bedrock && tunnelAddress && !opts.relay) return null
     const t = tunnelAddress ? await tunnelTarget(tunnelAddress) : null
     const body = t
-      ? { action: 'claim', name: d.name, key: d.key, port: t.port, target: t.target, ...(opts.geyser && { geyser: true }) }
+      ? { action: 'claim', name: d.name, key: d.key, port: t.port, target: t.target, ...(bedrock ? { bedrock: true } : opts.geyser && { geyser: true }) }
       : { action: 'claim', name: d.name, key: d.key, port: serverPort(folderPath), ...(bedrock && { bedrock: true }) }
     const out = await callRetry(body)
     problems.delete(folderPath)

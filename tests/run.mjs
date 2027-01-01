@@ -50,4 +50,6 @@ const auth = spawnSync(process.execPath, [path.join(root, 'tests', 'share-auth.m
 const stats = spawnSync(process.execPath, [path.join(root, 'tests', 'stats.mjs')], { stdio: 'inherit' })
 // 자체 중계: 티켓·배정·한도·사용량 (frp 실행 파일이 필요한 통합 시험은 tests/relay-e2e.mjs를 따로 돌린다)
 const relay = spawnSync(process.execPath, [path.join(root, 'tests', 'relay.mjs')], { stdio: 'inherit' })
-process.exit(r.status || share.status || auth.status || stats.status || relay.status || 0)
+// 접속 여는 순서: 자체 중계는 playit이 안 되는 경우에만 쓴다
+const invite = spawnSync(process.execPath, [path.join(root, 'tests', 'invite.mjs')], { stdio: 'inherit' })
+process.exit(r.status || invite.status || share.status || auth.status || stats.status || relay.status || 0)

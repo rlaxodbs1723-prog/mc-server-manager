@@ -24,7 +24,7 @@ import { ensureJava } from './java'
 import { installLoader, launchTarget, needsVanillaJar } from './loaders'
 import { readProperties, writeProperties } from './properties'
 import { getVersionMeta, type VersionMeta } from './mojang'
-import { prepareVoiceTunnel, startInvite } from './invite'
+import { dropBedrockRelay, prepareBedrockRelay, prepareVoiceTunnel, startInvite } from './invite'
 import { autoBackupBeforeStart, backupRoot, createBackup, listBackups } from './backup'
 import { assertFree } from './lock'
 import { assertWorldFits, importWorld } from './worldimport'
@@ -530,6 +530,8 @@ export const picksGc = (args: string[]): boolean => args.some((a) => /^-XX:\+Use
 export async function startServerAt(folderPath: string, report: (p: Progress) => void): Promise<void> {
   if (!isEulaAccepted(folderPath)) throw new Error('EULA에 동의해야 서버를 켤 수 있어요.')
   assertFree(folderPath) // 버전 바꾸기 등을 하는 중에는 켜지 않는다
+  // 배드락이 공유기·중계를 보는 동안 또 켜면, 나중 것이 실패하면서 먼저 연 중계를 닫아 버린다 (PC와 폰에서 같이 누른 경우)
+  if (bedrockStarting.has(folderPath) || getState(folderPath) !== 'stopped') throw new Error('이미 실행 중이에요.')
   restorePort(folderPath) // 지난번 임시 포트가 남아 있으면 원래 포트로 되돌리고 시작한다
   // 같은 포트로 이미 켜진 다른 서버가 있으면 이번에만 빈 포트로 켠다 (끄면 원래 포트로 돌아간다)
   const same = runningOnSamePort(folderPath)
@@ -546,18 +548,35 @@ export async function startServerAt(folderPath: string, report: (p: Progress) =>
   }
 }
 
+async function startBedrock(folderPath: string): Promise<void> {
+  // 이미 만든 서버도 켤 때 접속 방식을 맞춘다 (위 createBedrock의 transport 설명 참고)
+  const props = readProperties(folderPath)
+  // 접속자용 UDP 포트는 server-port와 같은 번호 하나. 공인 IP는 붙이지 않는다 (붙이면 같은 PC·같은 집에서 localhost로 들어갈 때도 그 공인 IP로 연결하려 해서 막힐 수 있다)
+  // 공유기로 못 여는 서버는 중계를 먼저 열고 그 주소를 적는다 (서버가 접속자에게 알려 주는 주소라서 켜기 전에 적어야 한다)
+  const port = Number(props['server-port']) || BEDROCK_PORT
+  if (props['transport'] !== 'nethernet') writeProperties(folderPath, { transport: 'nethernet' })
+  if (props['server-portv6'] !== (props['server-port'] ?? '19132')) writeProperties(folderPath, { 'server-portv6': props['server-port'] ?? '19132' }) // IPv6 포트도 같은 번호로 (localhost는 IPv6로 먼저 접속한다)
+  if (readServerInfo(folderPath).automation?.startBackup !== false) await autoBackupBeforeStart(folderPath) // 설정에서 끌 수 있다
+  const relay = await prepareBedrockRelay(folderPath, readServerInfo(folderPath).name, port)
+  writeProperties(folderPath, { 'server-udp-ports': nethernetUdpPorts(port, relay?.ip, relay?.port) }, true)
+  try {
+    await startServer(folderPath, { java: path.join(folderPath, BEDROCK_EXE), args: [], bedrock: true })
+  } catch (e) {
+    dropBedrockRelay(folderPath)
+    throw e
+  }
+  startInvite(folderPath, readServerInfo(folderPath).name)
+}
+
+const bedrockStarting = new Set<string>()
 async function startOnPort(folderPath: string, report: (p: Progress) => void): Promise<void> {
   if (readServerInfo(folderPath).software === 'bedrock') {
-    // 이미 만든 서버도 켤 때 접속 방식을 맞춘다 (위 createBedrock의 transport 설명 참고)
-    const props = readProperties(folderPath)
-    // 접속자용 UDP 포트는 server-port와 같은 번호 하나. 공인 IP는 붙이지 않는다 (붙이면 같은 PC·같은 집에서 localhost로 들어갈 때도 그 공인 IP로 연결하려 해서 막힐 수 있다)
-    const udpPorts = nethernetUdpPorts(Number(props['server-port']) || BEDROCK_PORT)
-    if (props['transport'] !== 'nethernet') writeProperties(folderPath, { transport: 'nethernet' })
-    writeProperties(folderPath, { 'server-udp-ports': udpPorts }, true)
-    if (props['server-portv6'] !== (props['server-port'] ?? '19132')) writeProperties(folderPath, { 'server-portv6': props['server-port'] ?? '19132' }) // IPv6 포트도 같은 번호로 (localhost는 IPv6로 먼저 접속한다)
-    if (readServerInfo(folderPath).automation?.startBackup !== false) await autoBackupBeforeStart(folderPath) // 설정에서 끌 수 있다
-    await startServer(folderPath, { java: path.join(folderPath, BEDROCK_EXE), args: [], bedrock: true })
-    startInvite(folderPath, readServerInfo(folderPath).name)
+    bedrockStarting.add(folderPath)
+    try {
+      await startBedrock(folderPath)
+    } finally {
+      bedrockStarting.delete(folderPath)
+    }
     return
   }
   const { info, java } = await javaFor(folderPath, report) // 보통은 이미 받아 둬서 바로 끝난다
@@ -951,7 +970,14 @@ onMissingMods((folderPath, log) => {
   notify(`${serverName(folderPath)} 서버가 답을 기다려요`, '월드에서 쓰던 모드가 없어요. 콘솔에서 방법을 확인해 주세요.')
 })
 
-onCrash(async (folderPath, { log, startedAt, wasRunning }) => {
+const softwareOf = (folderPath: string): string => {
+  try {
+    return readServerInfo(folderPath).software ?? 'vanilla'
+  } catch {
+    return 'unknown'
+  }
+}
+onCrash(async (folderPath, { log, startedAt, wasRunning, code }) => {
   // 게임 화면용 모드 때문에 켜다가 멈췄으면 끌지 물어볼 목록에 넣는다 (창은 튕김 알림 뒤에 화면에서 띄운다)
   await suggestFromCrash(folderPath, log).catch(() => 0)
   // "끄기"를 눌러 이어서 고치는 중이면, 켜다가 튕긴 이번 문제도 알아서 고치고 다시 켠다
@@ -960,10 +986,12 @@ onCrash(async (folderPath, { log, startedAt, wasRunning }) => {
     if (!wasRunning && (await autoFixRound(folderPath, chain).catch(() => false))) return
     autoFix.delete(folderPath) // 더 고칠 것이 없거나 한도까지 갔다: 평소처럼 알린다
   }
-  const analysis = analyzeCrash(folderPath, log, startedAt, wasRunning)
+  const analysis = analyzeCrash(folderPath, log, startedAt, wasRunning, code)
   const reason = analysis.title
   trackHealth(wasRunning ? 'crash' : 'fail') // 켜다가 꺼짐 / 켜진 뒤 튕김 (앱 버전별)
   track(`err-${crashSlug(analysis.title)}`) // 어떤 원인이 많은지 (원인 종류만, 내용은 보내지 않는다)
+  // 원인을 모르는 것과 멈춤은 단서를 하나 더 보낸다: 서버 종류·켜는 중인지·정해 둔 오류 이름 (모드 이름·로그는 보내지 않는다)
+  if (analysis.clue) track(`errx-${analysis.unknown ? 'other' : 'hang'}-${analysis.clue}-${softwareOf(folderPath)}-${wasRunning ? 'run' : 'boot'}`)
   notify(`${serverName(folderPath)} 서버가 튕겼어요`, reason + (wasRunning ? '' : ' (켜지는 중에 꺼졌어요)'))
   const lines = [`[앱] 튕긴 원인: ${analysis.title}`, ...analysis.cause.split('\n').map((l) => `[앱]   ${l}`)]
   if (analysis.suspects.length) lines.push(`[앱]   의심 모드: ${analysis.suspects.map((s) => s.title).join(', ')}`)

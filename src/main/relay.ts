@@ -371,6 +371,7 @@ export function closeAllRelays(): void {
 
 // 서버를 지울 때·열쇠를 버릴 때: 중계 서버의 배정을 돌려준다 (못 해도 괜찮다. 14일 지나면 저절로 풀린다)
 export async function releaseRelay(folderPath: string): Promise<void> {
+  if (!readServerInfo(folderPath).relayKey) return // 중계를 쓴 적이 없다
   try {
     await fetch(API(), { method: 'POST', headers: { 'Content-Type': 'application/json', ...HEADERS }, body: JSON.stringify({ action: 'release', key: relayKeyOf(folderPath) }), signal: AbortSignal.timeout(8000) })
   } catch {

@@ -2,7 +2,7 @@ import './datapath' // 맨 먼저: 데이터 폴더 위치 고정
 import './ipcprofile' // MCSM_PROFILE=1일 때만: 오래 걸린 처리 기록
 import './remoteipc' // 다음: 다른 처리 함수가 등록되기 전에 공유받은 서버 요청을 가로챌 준비
 import { getUpdateState, initUpdater, installUpdateNow, updateAtLaunch } from './updater'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, shell, Tray } from 'electron'
 import fs from 'fs'
 import { join, parse as parsePath, resolve, sep } from 'path'
 import { DISCORD_KINDS, EULA_URL, friendlyError, SOFTWARE_INFO, type BedrockAction, type BedrockKind, type CreateServerOptions, type BackupSettings, type ManageAction, type ModPart, type SharePerm, type ModpackBrowseOptions, type SearchSite, type MapSort, type Progress, type SaveSettings, type ServerEvent, type Software } from '../shared-types'
@@ -12,6 +12,7 @@ import { getHardcore, setHardcore } from './hardcore'
 import { getGameRuleLang } from './lang'
 import { applyDomain, checkReachable, closeAllPorts, getInvite, initInvite, recheckInvite, setInviteDomain, useTunnel } from './invite'
 import { checkDomainName, claimDomain, getDomain, releaseDomain } from './domain'
+import { releaseRelay } from './relay'
 import { getAvatar } from './avatar'
 import { cancelLogin, deleteAccount, getAccount, login, loginProviders, logout, refreshAccount } from './account'
 import { createShareInvite, ensureShareRoom, initShareClient, initShareHost, joinShare, leaveShare, remoteServers, revokeShareDevice, setShareNotify, setSharePerms, shareDevices, shareStatus, shareMetaChanged, startSharing, stopSharing } from './share'
@@ -47,7 +48,7 @@ import { applyLoginItem, getAppSettings, markRelaunchHidden, setAppSettings, sta
 import { createEntry, listDir, readConfigFile, renameEntry, revealEntry, trashEntries, writeConfigFile } from './configfiles'
 import { cleanWorldTemp } from './worldzip'
 import { getServerIcon, pickIconImage, pickServerIcon, removeServerIcon, setServerIconFrom } from './icon'
-import { disableDatapack } from './crash'
+import { disableDatapack, noteWake } from './crash'
 import * as whitelist from './whitelist'
 import { getManageInfo, runAction } from './manage'
 import { getVersions, prewarmVersions } from './mojang'
@@ -387,6 +388,7 @@ ipcMain.handle('deleteServer', async (_event, folderPath: string) => {
   if (getState(target) !== 'stopped') throw new Error('서버를 끈 다음에 삭제할 수 있어요.')
   await stopSharing(target, 'deleted').catch(() => undefined) // 공유 중이면 친구 앱에 "삭제된 서버"라고 알리고 끝낸다
   await releaseDomain(target).catch(() => undefined) // 이름 주소가 있으면 같이 지운다 (다른 사람이 쓸 수 있게)
+  void releaseRelay(target) // 중계 자리도 돌려준다 (한 인터넷 주소에서 쓸 수 있는 수가 정해져 있다)
   await withLock(target, '서버 삭제', () => deleteServer(target))
 })
 
@@ -419,6 +421,7 @@ async function startWithChecks(target: string, report: (p: Progress) => void): P
   trackServerConfig(target) // 설정 분포(구간으로만)
 }
 setStarter((f) => startWithChecks(f, () => undefined))
+void app.whenReady?.().then(() => powerMonitor?.on('resume', () => noteWake())) // 절전에서 깨어나며 멈춤 감지에 걸린 것을 알아보려고
 startPresence() // 디스코드 프로필에 "MC CubePanel 하는 중"
 startDiscordNotifications() // 서버 켜짐·꺼짐·튕김·접속을 내 디스코드 채널에 알려 준다 (서버마다 웹후크를 붙여 넣은 경우만)
 ipcMain.handle('getDiscordHook', (_event, folderPath: string) => getDiscordHook(checkServerFolder(folderPath)))

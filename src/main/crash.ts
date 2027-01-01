@@ -81,10 +81,48 @@ function rangeText(id: string, range: string | undefined): string {
 // 월드·플레이어 파일(NBT)을 읽다가 깨진 걸 만났을 때의 오류. 컴퓨터가 갑자기 꺼지면서 저장 중이던 파일이 깨지면 생긴다
 const NBT_BROKEN = /net\.minecraft\.nbt\.\w+(?:\$\d+)?\.read(?:String|Compound|List|Tag|Entry)\b|Not in GZIP format|Unexpected end of ZLIB input stream|Premature end of GZIP/i
 
+// 멈춤 감지(워치독)가 서버를 끈 것. "Watchdog"이라는 낱말만으로는 안 된다: Paper는 10초만 느려도 "Paper Watchdog Thread"로 경고를 찍는다
+const HANG = /A single server tick took [\d.]+ seconds|java\.lang\.Error: (?:Server)?Watchdog|ServerHangWatchdog|server has stopped responding/i
+
+// 멈춘 동안 무엇을 하고 있었는지: 서버 스레드의 스택 윗부분에서 본다
+type HangKind = 'sleep' | 'worldgen' | 'entity' | 'save' | 'command' | 'other'
+const HANG_HEAD = '한 번의 처리(틱)가 너무 오래 걸려서 서버가 스스로 멈췄어요.'
+const HANG_TITLE = '서버가 너무 오래 멈춰 있어서 꺼졌어요'
+const HANG_TEXT: Record<HangKind, string> = {
+  sleep: '컴퓨터가 절전 모드에 들어갔다 깨어나면서 생긴 일이에요. 서버는 괜찮아요. 윈도우 설정 → 전원에서 절전을 끄면 안 생겨요.',
+  worldgen: '멈춘 동안 새 땅을 만들고 있었어요. 여러 사람이 새로운 곳을 한꺼번에 돌아다니거나 처음 켤 때 생겨요. 설정에서 보이는 거리를 줄이면 나아져요.',
+  entity: '멈춘 동안 몹이나 물건을 처리하고 있었어요. 한곳에 몹이나 떨어진 물건이 너무 많으면 생겨요.',
+  save: '멈춘 동안 월드를 저장하거나 읽고 있었어요. 디스크가 느리거나 백신이 파일을 검사할 때 생겨요.',
+  command: '멈춘 동안 명령이나 데이터팩을 처리하고 있었어요. 너무 넓은 곳을 채우는 명령이나 끝없이 도는 명령이 있는지 확인해 주세요.',
+  other: '무거운 모드나 큰 기계, 느린 컴퓨터 때문에 생길 수 있어요. 설정에서 "멈춤 감지 시간"을 늘리면 덜 꺼져요.'
+}
+function hangKind(c: Ctx): HangKind {
+  const at = c.text.search(/java\.lang\.Error: (?:Server)?Watchdog|ServerHangWatchdog|Current Thread: Server thread/)
+  const stack = at === -1 ? '' : c.text.slice(at, at + 9000).split(/\r?\n/).filter((l) => /\bat\s|^\s+\S+\.\w+\(/.test(l)).slice(0, 40).join('\n')
+  const first = ([
+    ['worldgen', /levelgen|ChunkGenerator|ChunkStatus|worldgen|StructureStart|findNearestMapStructure|locateStructure/],
+    ['save', /RegionFile|ChunkStorage|FileChannelImpl|saveAllChunks|IOWorker/],
+    ['command', /commands?\.[\w$.]+|CommandDispatcher|ServerFunctionManager|FillCommand/],
+    ['entity', /world\.entity\.|EntityTickList|EntityLookup/]
+  ] as [HangKind, RegExp][])
+    .map(([k, re]) => ({ k, i: stack.search(re) }))
+    .filter((x) => x.i !== -1)
+    .sort((x, y) => x.i - y.i)[0]
+  return first?.k ?? 'other' // 스택에서 가장 위(마지막으로 하던 일)에 있는 것
+}
+
+// 서버를 멈춘 오류 부분. 'Exception in thread "main"'은 뺀다: 서버 파일이 빠졌을 때도 나와서 모드 탓으로 잘못 말하게 된다
+const fatalPart = (c: Ctx): string => {
+  if (c.report) return c.report.slice(0, 6000)
+  const at = c.text.search(/Exception in server tick loop|Encountered an unexpected exception|Failed to start the minecraft server/)
+  return at === -1 ? '' : c.text.slice(at, at + 6000)
+}
+
 const RULES: Rule[] = [
   // 자바가 윈도우에서 메모리를 더 받지 못한 경우. 서버 메모리(-Xmx)가 모자란 것과 반대라서, 서버 메모리를 늘리면 더 심해진다
   (c) =>
-    has(c, /There is insufficient memory for the Java Runtime Environment to continue/) && {
+    // "Could not reserve…"도 서버에 줄 메모리를 윈도우가 내주지 못한 것이다 (서버 메모리를 늘리면 더 안 된다)
+    has(c, /There is insufficient memory for the Java Runtime Environment to continue|Could not reserve enough space|paging file is too small/i) && {
       title: '컴퓨터 메모리가 부족해요',
       cause: '컴퓨터에 남은 메모리가 없어서 자바가 꺼졌어요. 서버에 준 메모리가 모자란 게 아니라, 게임·브라우저 같은 다른 프로그램까지 합쳐서 컴퓨터 메모리를 다 쓴 거예요.',
       fixes: ['안 쓰는 프로그램을 끄고 다시 켜 보세요.', '설정 → 성능에서 서버 메모리를 1~2GB 줄여 보세요. (늘리면 더 자주 튕길 수 있어요)'],
@@ -97,6 +135,32 @@ const RULES: Rule[] = [
       cause: '마인크래프트 서버가 아니라 서버를 돌리는 자바 프로그램이 튕겼어요. 서버 폴더의 hs_err_pid로 시작하는 파일에 자세한 내용이 있어요.',
       fixes: ['최근에 넣은 모드·플러그인을 꺼 보세요.', '자꾸 튕기면 버그 제보에 이 서버의 로그를 넣어 보내 주세요. 원인을 찾는 데 필요한 내용이 같이 들어가요.'],
       action: 'folder'
+    },
+  (c) =>
+    has(c, /Unrecognized VM option|Unrecognized option: |Could not create the Java Virtual Machine|Invalid (?:maximum|initial) heap size|Conflicting collector combinations/) && {
+      title: '자바 실행 옵션이 잘못됐어요',
+      cause: '서버를 켤 때 주는 자바 옵션 중에 이 자바가 모르거나 같이 쓸 수 없는 것이 있어요. 설정 → 성능에서 "추가 자바 옵션"을 지우고 다시 켜 보세요.',
+      fixes: ['설정 → 성능에서 "추가 자바 옵션"을 비우고 다시 켜 보세요.'],
+      action: 'settings'
+    },
+  (c) =>
+    has(c, /Unable to access jarfile|Invalid or corrupt jarfile|Error: Could not find or load main class/) && {
+      title: '서버 파일이 없거나 깨졌어요',
+      cause: '서버를 켜는 데 필요한 파일이 없어졌거나 깨졌어요. 백신이 지웠거나, 내려받다가 끊겼을 때 생겨요. 백신의 차단 기록에서 되살리거나, 같은 버전으로 서버를 새로 만들어 이 월드를 가져오면 돼요.',
+      fixes: ['백신의 차단 기록을 확인해 보세요.'],
+      action: 'folder'
+    },
+  (c) =>
+    has(c, /session\.lock: already locked|already locked \(possibly by other Minecraft instance|Is another (?:server|instance) running|DirectoryLock\$LockException/i) && {
+      title: '월드를 다른 프로그램이 쓰고 있어요',
+      cause: '이 서버의 월드가 이미 열려 있어요. 전에 켠 서버가 작업 관리자에 java로 남아 있거나, 같은 월드를 다른 곳에서 켜 놓았을 때 생겨요.',
+      fixes: ['작업 관리자에서 남아 있는 java를 끄거나 컴퓨터를 다시 켠 뒤 해 보세요.']
+    },
+  (c) =>
+    has(c, /There is not enough space on the disk|No space left on device|디스크 공간이 부족/i) && {
+      title: '컴퓨터 저장 공간이 부족해요',
+      cause: '디스크가 가득 차서 서버가 파일을 저장하지 못했어요. 안 쓰는 파일이나 오래된 백업을 지우고 다시 켜 주세요.',
+      fixes: ['디스크에서 안 쓰는 파일을 지워 주세요.']
     },
   // 옛날(1.7 전) 방식의 플레이어 파일(players 폴더)이 든 맵: 서버가 켜질 때 바꾸려다 실패하고 멈춘다
   (c) =>
@@ -123,7 +187,7 @@ const RULES: Rule[] = [
       action: 'folder'
     },
   (c) =>
-    has(c, /OutOfMemoryError|GC overhead limit exceeded|Could not reserve enough space/i) && {
+    has(c, /OutOfMemoryError|GC overhead limit exceeded/i) && {
       title: '메모리가 부족해요',
       cause: '서버가 쓸 수 있는 메모리를 다 써서 멈췄어요. 모드가 많거나 여러 사람이 넓은 곳을 돌아다니면 생겨요.',
       fixes: ['설정 → 성능에서 메모리를 1~2GB 늘려 주세요.', '설정 → 월드에서 "보이는 거리"를 8~10으로 줄여 보세요.', '무거운 모드를 몇 개 빼 보세요.'],
@@ -221,9 +285,9 @@ const RULES: Rule[] = [
       action: 'backup'
     },
   (c) =>
-    has(c, /A single server tick took [\d.]+ seconds|Watchdog|ServerHangWatchdog|server has stopped responding/i) && {
-      title: '서버가 너무 오래 멈춰 있어서 꺼졌어요',
-      cause: '한 번의 처리(틱)가 60초 넘게 걸려서 서버가 스스로 멈췄어요. 무거운 모드나 큰 기계, 월드를 처음 만들 때 생길 수 있어요.',
+    has(c, HANG) && {
+      title: HANG_TITLE,
+      cause: HANG_HEAD + '\n' + HANG_TEXT[hangKind(c)],
       fixes: ['설정 → 성능에서 "멈춤 감지 시간"을 늘리거나 끄세요 (-1).', '메모리를 늘려 보세요.', '보이는 거리를 줄여 보세요.'],
       action: 'settings'
     },
@@ -255,6 +319,22 @@ const RULES: Rule[] = [
       title: '플러그인 오류예요',
       cause: '플러그인 하나가 켜지다 오류를 냈어요. 다른 버전용이거나 필요한 플러그인이 없어요.',
       fixes: ['아래 의심 플러그인을 이 버전용으로 바꾸거나 꺼 주세요.', '플러그인 탭에서 업데이트 확인을 해 보세요.'],
+      action: 'mods'
+    },
+  (c) =>
+    !!(has(c, /Failed loading config file |ConfigLoadingException/) || /nightconfig\.core\.io\.ParsingException/.test(fatalPart(c))) ? {
+      title: '모드 설정 파일이 깨졌어요',
+      cause: '모드의 설정 파일을 읽지 못했어요. 컴퓨터가 갑자기 꺼지면 이렇게 되기도 해요. 오류 내용에 나온 파일을 config 폴더에서 지우면 처음 값으로 새로 만들어져요.',
+      fixes: ['오류 내용에 나온 설정 파일을 지우고 다시 켜 보세요.'],
+      action: 'folder'
+    } : null,
+  (c) =>
+    // 모드가 없는 서버에서는 나오지 않는 오류: 다른 버전용 모드이거나 모드끼리 버전이 어긋난 것
+    // 서버를 멈춘 오류 뒤에 있을 때만 본다 (멀쩡한 모드 서버도 켤 때 ClassNotFoundException 경고를 많이 찍는다)
+    fatalPart(c).match(/(?:java\.lang\.)?(?:NoSuchMethodError|NoSuchFieldError|AbstractMethodError|IncompatibleClassChangeError|NoClassDefFoundError|ClassNotFoundException)\b/) && {
+      title: '모드 하나가 이 버전과 맞지 않아요',
+      cause: '모드나 플러그인이 지금 없는 코드를 쓰려다 오류가 났어요. 다른 버전용 파일이거나, 같이 쓰는 모드의 버전이 서로 어긋난 거예요. 최근에 넣거나 업데이트한 것부터 확인해 보세요.',
+      fixes: ['모드 탭 → 업데이트 확인을 해 보세요.'],
       action: 'mods'
     },
   // 위에서 원인을 못 찾았는데 월드를 불러오다 멈춘 경우 (서버는 이때도 "Failed to load datapacks"라고 찍는다)
@@ -423,7 +503,49 @@ export function missingWorldMods(folderPath: string, log: string[]): { ids: stri
   return { ids: list, off: matchInstalled(folderPath, list).filter((m) => !m.enabled).map((m) => m.title) }
 }
 
-export function analyzeCrash(folderPath: string, log: string[], startedAt: number, wasRunning = false): CrashAnalysis {
+// 종료 번호로만 알 수 있는 것 (윈도우). 로그에서 원인을 못 찾았을 때만 본다
+function byExitCode(code: number | null): ReturnType<Rule> {
+  const n = code == null ? null : code >>> 0
+  if (n === 0x40010004 || n === 0xc000013a || n === 0xc000026b)
+    return {
+      title: '컴퓨터가 꺼지거나 로그아웃되면서 서버도 꺼졌어요',
+      cause: '윈도우가 꺼지거나 다시 시작하거나 로그아웃하면서 서버를 같이 껐어요. 컴퓨터를 끄기 전에 서버를 먼저 끄면 월드가 안전하게 저장돼요.',
+      fixes: ['컴퓨터를 끄기 전에 서버를 먼저 꺼 주세요.']
+    }
+  if (n === 0xc0000005 || n === 0xc0000409 || n === 0xc0000374 || n === 0xc000001d)
+    return {
+      title: '자바가 오류로 꺼졌어요',
+      cause: '마인크래프트 서버가 아니라 서버를 돌리는 자바 프로그램이 튕겼어요. 최근에 넣은 모드나 플러그인을 꺼 보고, 그래도 자꾸 튕기면 버그 제보로 로그를 보내 주세요.',
+      fixes: ['최근에 넣은 모드·플러그인을 꺼 보세요.']
+    }
+  return null
+}
+
+// 통계용 단서: 정해 둔 오류 이름만 고른다 (모드 이름이나 로그 내용이 섞이지 않게)
+const CLUES: [RegExp, string][] = [
+  [/NullPointerException/, 'npe'],
+  [/ConcurrentModificationException/, 'cme'],
+  [/IllegalStateException/, 'illegal-state'],
+  [/IllegalArgumentException/, 'illegal-arg'],
+  [/IndexOutOfBounds/, 'index'],
+  [/ClassCastException/, 'cast'],
+  [/ExceptionInInitializerError/, 'init'],
+  [/AccessDeniedException|FileSystemException/, 'file-access'],
+  [/NoSuchFileException|FileNotFoundException/, 'file-missing'],
+  [/UnknownHostException|ConnectException|SocketTimeoutException|SSLHandshakeException/, 'network'],
+  [/JsonSyntaxException|JsonParseException|MalformedJsonException/, 'json'],
+  [/YAMLException|snakeyaml/, 'yaml'],
+  [/Exception\b|Error:/, 'exception']
+]
+// 서버를 멈춘 오류에서 먼저 찾는다 (켤 때 지나간 상관없는 경고를 단서로 보내지 않게)
+const clueOf = (c: Ctx, code: number | null): string => (CLUES.find(([re]) => re.test(fatalPart(c))) ?? CLUES.find(([re]) => re.test(c.text)))?.[1] ?? (code === 0 ? 'exit0' : code === 1 ? 'exit1' : code == null ? 'nocode' : 'exitx')
+
+// 컴퓨터가 절전에서 깨어난 때 (index.ts가 알려 준다)
+let wokeAt = 0
+export const noteWake = (at = Date.now()): void => void (wokeAt = at)
+const AFTER_WAKE_MS = 3 * 60_000
+
+export function analyzeCrash(folderPath: string, log: string[], startedAt: number, wasRunning = false, code: number | null = null): CrashAnalysis {
   const reportPath = newestReport(folderPath, startedAt)
   let report: string | null = null
   try {
@@ -434,7 +556,13 @@ export function analyzeCrash(folderPath: string, log: string[], startedAt: numbe
   const jvm = jvmCrash(folderPath, startedAt)
   const c: Ctx = { text: [...log.slice(-300), report ?? '', jvm?.text ?? ''].join('\n'), report }
   const silent = wasRunning && !report && !jvm && endedSilently(log)
-  const base = RULES.map((r) => r(c)).find(Boolean) ?? (silent ? {
+  const hung = has(c, HANG) && Date.now() - wokeAt < AFTER_WAKE_MS
+  const found: ReturnType<Rule> = hung
+    ? { title: '컴퓨터가 절전에서 깨어나면서 서버가 꺼졌어요', cause: HANG_TEXT.sleep, fixes: ['윈도우 설정 → 전원에서 절전을 꺼 주세요.'] }
+    : RULES.map((r) => r(c)).find(Boolean) || byExitCode(code)
+  const unknown = !found
+  const clue = found ? (found.title === HANG_TITLE ? hangKind(c) : undefined) : silent ? 'silent' : clueOf(c, code)
+  const base = found ?? (silent ? {
     title: '서버가 이유를 남기지 않고 꺼졌어요',
     cause: '오류가 하나도 찍히지 않고 갑자기 끝났어요. 다른 프로그램(작업 관리자, 백신, PC 최적화 프로그램 등)이 자바를 강제로 껐거나, 컴퓨터 메모리가 모자랐을 때 이럴 수 있어요.',
     fixes: ['PC 최적화·메모리 정리 프로그램을 쓰고 있으면 잠시 끄고 해 보세요.', '작업 관리자 → 성능에서 메모리가 거의 다 찼는지 보세요. 찼으면 안 쓰는 프로그램을 꺼 주세요.', '백신의 차단 기록에 java.exe가 있는지 확인해 보세요.']
@@ -446,5 +574,5 @@ export function analyzeCrash(folderPath: string, log: string[], startedAt: numbe
   const suspects = matchInstalled(folderPath, suspectIds(c))
   // 필요한 모드가 이미 설치돼 있으면(버전 문제) 그 파일을 적어 둔다 → 창에서 업데이트 버튼
   const deps = depsOf(c).map((d) => ({ ...d, installedFile: matchInstalled(folderPath, [d.id])[0]?.fileName }))
-  return { ...base, suspects, deps, datapacks: dataPacksOf(c), reportPath, excerpt: excerptOf(c) }
+  return { ...base, suspects, deps, datapacks: dataPacksOf(c), reportPath, excerpt: excerptOf(c), ...(unknown && { unknown }), ...(clue && { clue }) }
 }

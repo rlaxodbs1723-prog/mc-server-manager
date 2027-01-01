@@ -35,8 +35,9 @@ import yazl from 'yazl'
 import * as mods from '../src/main/mods'
 import { curseForgeKeySource, getFile, hasCurseForgeKey, mapFiles, removeCurseForgeKey, searchMaps, setCurseForgeKey } from '../src/main/curseforge'
 import { autoBackupBeforeStart, backupBase, backupRoot, changeBackupFolder, copyTree, createBackup, isExternalProbe, deleteBackup, getBackupSettings, listBackups, restoreBackup, setBackupSettings } from '../src/main/backup'
-import { analyzeCrash, analyzeJoinFailure, jvmCrash, missingWorldMods } from '../src/main/crash'
-import { ageBucket, crashSlug, createFailSlug, mcBucket, memBucket, modBucket } from '../src/main/usage'
+import { analyzeCrash, analyzeJoinFailure, jvmCrash, missingWorldMods, noteWake } from '../src/main/crash'
+import { ageBucket, crashSlug, createFailSlug, mcBucket, memBucket, modBucket, sendSlowly } from '../src/main/usage'
+import { inFabricRange, inMavenRange } from '../src/main/modversion'
 import http from 'http'
 import dgram from 'dgram'
 import { execFileSync } from 'child_process'
@@ -50,7 +51,7 @@ import { child, parseBedrockLevelDat, serializeBedrockLevelDat } from '../src/ma
 import { getBedrockExperiments, setBedrockExperiment, setBedrockHardcore } from '../src/main/bedrockexperiments'
 import { DatabaseSync } from 'node:sqlite'
 import { checkImportFolder, detectServer } from '../src/main/importserver'
-import { answerWaitMs, createShareInvite, joinShare, leaveShare, reconnectShares, remoteServers, revokeShareDevice, setSharePerms, shareDevices, shareStatus, startSharing, stopSharing } from '../src/main/share'
+import { answerWaitMs, createShareInvite, initShareHost, joinShare, leaveShare, reconnectShares, remoteServers, revokeShareDevice, setSharePerms, shareDevices, shareStatus, startSharing, stopSharing } from '../src/main/share'
 import { devSession, startDevRelay } from '../share/dev-relay.mjs'
 import { ipcMain } from 'electron'
 import { addAddonFile, bedrockProps, bedrockTellraw, checkAddons, listAddons, nethernetUdpPorts, removeAddon, setAddonEnabled } from '../src/main/bedrock'
@@ -245,6 +246,129 @@ async function quick(): Promise<void> {
     const b = analyzeCrash(dir, ['net.minecraftforge.fml.common.MissingModsException: Mod a (A (B)) requires [baubles, forge@[14.23.5.2847,)]'], Date.now())
     expect(b.deps.map((d) => d.id).join() === 'baubles', `버전 없는 모드를 잘못 읽었어요: ${JSON.stringify(b.deps)}`)
     fs.rmSync(dir, { recursive: true, force: true })
+  })
+  await check('튕김 분석: 새로 알아보는 원인과, 모르는 것의 단서 (모드 이름은 안 들어간다)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-why-'))
+    const now = Date.now()
+    const t = (log: string[], run = false, code: number | null = 1) => analyzeCrash(dir, log, now, run, code)
+    const want: [string, string, string][] = [
+      ["Unrecognized VM option 'UseFoo'", '자바 실행 옵션이 잘못됐어요', 'java-args'],
+      ['Error: Unable to access jarfile server.jar', '서버 파일이 없거나 깨졌어요', 'server-file'],
+      ['net.minecraft.util.DirectoryLock$LockException: C:\\s\\world\\session.lock: already locked (possibly by other Minecraft instance?)', '월드를 다른 프로그램이 쓰고 있어요', 'world-lock'],
+      ['java.io.IOException: There is not enough space on the disk', '컴퓨터 저장 공간이 부족해요', 'disk'],
+      ['Could not reserve enough space for 8388608KB object heap', '컴퓨터 메모리가 부족해요', 'pc-memory'],
+      ['Failed loading config file secretmod-server.toml of type SERVER for modid secretmod', '모드 설정 파일이 깨졌어요', 'config']
+    ]
+    for (const [line, title, slug] of want) {
+      const a = t([line])
+      expect(a.title === title && crashSlug(a.title) === slug && !a.unknown && !a.clue, `${line} → ${a.title} (${crashSlug(a.title)})`)
+    }
+    expect(crashSlug(t(['[INFO]: hi'], true, 0x40010004).title) === 'shutdown', '컴퓨터를 꺼서 꺼진 걸 못 알아봤어요')
+    expect(crashSlug(t(['[INFO]: hi'], true, 0xc0000005).title) === 'jvm-crash', '자바가 튕긴 번호를 못 알아봤어요')
+    // 켤 때 흔한 경고만 있으면 모드 탓으로 돌리지 않는다
+    const warn = t(['[main/WARN]: Error loading class: com/secretmod/Foo (java.lang.ClassNotFoundException: com.secretmod.Foo)'])
+    expect(warn.unknown && warn.clue === 'exception', `경고를 원인으로 봤어요: ${warn.title} ${warn.clue}`)
+    const fatal = t(['[Server thread/ERROR]: Encountered an unexpected exception', "java.lang.NoSuchMethodError: 'void com.secretmod.Foo.bar()'"])
+    expect(crashSlug(fatal.title) === 'version-mismatch', `버전이 어긋난 모드를 못 알아봤어요: ${fatal.title}`)
+    const npe = t(['Exception in server tick loop', 'java.lang.NullPointerException: secretmod is null'], true)
+    expect(npe.unknown && npe.clue === 'npe', `단서가 이상해요: ${npe.clue}`)
+    const two = t(['[WARN]: java.lang.NullPointerException: 지나간 경고', 'Exception in server tick loop', 'java.lang.ClassCastException: x'], true)
+    expect(two.clue === 'cast', `멈춘 오류가 아니라 지나간 경고를 단서로 골랐어요: ${two.clue}`)
+    const lib = t(['Exception in thread "main" java.lang.NoClassDefFoundError: joptsimple/OptionException'])
+    expect(crashSlug(lib.title) === 'other', `서버 파일 문제를 모드 탓이라고 했어요: ${lib.title}`)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  await check('튕김 분석: 멈춤은 무엇을 하다 멈췄는지 나누고, 절전에서 깬 것과 구분한다. 느리다는 경고만으로는 멈춤이라고 하지 않는다', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-hang-'))
+    const hang = (...stack: string[]) => analyzeCrash(dir, ['A single server tick took 60.00 seconds (should be max 0.05)', 'java.lang.Error: Watchdog', ...stack.map((x) => `\tat ${x}`)], Date.now(), true, 1)
+    expect(hang('net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator.doFill(X.java:1)', 'net.minecraft.world.entity.Mob.tick(X.java:1)').clue === 'worldgen', '땅 만들기')
+    expect(hang('net.minecraft.world.entity.ai.PathFinder.find(X.java:1)').clue === 'entity', '몹')
+    expect(hang('net.minecraft.world.level.chunk.storage.RegionFile.write(X.java:1)').clue === 'save', '저장')
+    const other = hang('java.lang.Object.wait(Native Method)')
+    expect(other.clue === 'other' && !other.unknown && other.cause.split('\n').length === 2, '그 밖')
+    for (const l of other.cause.split('\n')) expect(!/[가-힣]/.test(translator('en')(l)), `영어로 안 바뀌어요: ${l}`)
+    noteWake()
+    expect(crashSlug(hang('java.lang.Object.wait(Native Method)').title) === 'sleep', '절전에서 깬 것')
+    noteWake(0)
+    const slow = analyzeCrash(dir, ['[Paper Watchdog Thread/ERROR]: The server has not responded in 10 seconds! Creating thread dump', 'java.lang.NullPointerException: x'], Date.now(), true, 1)
+    expect(crashSlug(slow.title) !== 'hang', '느리다는 경고를 멈춤이라고 했어요')
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  await check('모드 버전 범위: 확실히 안 맞을 때만 안 맞는다고 한다', () => {
+    const m: [string, string, boolean | null][] = [
+      ['1.20.1', '[1.20,1.21)', true], ['1.21', '[1.20,1.21)', false], ['47.2.0', '[47,)', true], ['46.0', '[47,)', false], ['1.0', '1.5', true], ['1.0', '[1.0]', true], ['1.1', '[1.0]', false],
+      ['1.5', '[1,2),[3,4)', true], ['2.5', '[1,2),[3,4)', false], ['21.1.77', '[21.0.0-beta,)', true], ['1.20.1-15.2', '[15,)', null], ['1.0', '${range}', true], ['3', '(,2]', false]
+    ]
+    for (const [v, r, want] of m) expect(inMavenRange(v, r) === want, `${v} ${r} → ${inMavenRange(v, r)}`)
+    const f: [string, string | string[], boolean | null][] = [
+      ['1.21.4', '>=1.21', true], ['1.20.1', '>=1.21', false], ['1.21.4', '~1.21', true], ['1.22', '~1.21', false], ['1.21.4', '1.21.x', true], ['1.20', '1.21.x', false], ['1.21', '>=1.20 <1.21', false],
+      ['1.21', ['1.20', '1.21'], true], ['1.19', ['1.20', '1.21'], false], ['0.100.0+1.21', '>=0.90.0', true], ['1.0-beta.1', '>=2', null], ['1.0', '*', true], ['1.21', '>=1.21-', true], ['2.5', '^1.0', false]
+    ]
+    for (const [v, r, want] of f) expect(inFabricRange(v, r) === want, `${v} ${String(r)} → ${inFabricRange(v, r)}`)
+  })
+  await check('켜기 전 점검: 다른 버전용 모드와 버전이 안 맞는 필요 모드를 알려 주고, 맞는 것은 건드리지 않는다', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-pf-'))
+    fs.mkdirSync(path.join(dir, 'mods'))
+    fs.writeFileSync(path.join(dir, 'server-manager.json'), JSON.stringify({ name: 't', software: 'fabric', mcVersion: '1.21.4', loaderVersion: '0.16.9', createdAt: '' }))
+    const jar = (f: string, meta: Record<string, unknown>) => fakeFabricMod(path.join(dir, 'mods', f), meta)
+    await jar('good.jar', { id: 'good', name: 'Good', depends: { minecraft: '~1.21', fabricloader: '>=0.15', lib: '>=2.0' } })
+    await jar('old.jar', { id: 'old', name: 'Old', depends: { minecraft: '1.20.1' } })
+    await jar('lib.jar', { id: 'lib', name: 'Lib', version: '2.1.0' })
+    await jar('picky.jar', { id: 'picky', name: 'Picky', depends: { lib: '>=3.0', fabricloader: '>=0.17' } })
+    await jar('newer.jar', { id: 'newer', name: 'Newer', depends: { lib: '<2.0' } })
+    await jar('client.jar', { id: 'client', name: 'Client', environment: 'client', depends: { minecraft: '1.19', nothere: '*' } })
+    await jar('offlib.jar.disabled', { id: 'offlib', name: 'OffLib' })
+    await jar('needoff.jar', { id: 'needoff', name: 'NeedOff', depends: { offlib: '*' } })
+    const r = await runPreflight(dir)
+    const got = (r.wrong ?? []).map((w) => `${w.mod}:${w.id}:${w.have}:${w.file ?? '-'}`).sort().join(' ')
+    expect(got === 'Newer:lib:2.1.0:newer.jar Old:minecraft:1.21.4:old.jar Picky:fabricloader:0.16.9:- Picky:lib:2.1.0:lib.jar', `버전 점검: ${got}`)
+    expect(r.offFiles?.offlib === 'offlib.jar' && r.missing.length === 1, `꺼 둔 모드: ${JSON.stringify(r)}`)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  await check('켜기 전 점검(Forge): mods.toml의 버전 범위와 MANIFEST 버전을 읽는다', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-pff-'))
+    fs.mkdirSync(path.join(dir, 'mods'))
+    fs.writeFileSync(path.join(dir, 'server-manager.json'), JSON.stringify({ name: 't', software: 'forge', mcVersion: '1.20.1', loaderVersion: '1.20.1-47.2.0', createdAt: '' }))
+    const jar = (id: string, version: string, deps: [string, string][], manifest = '') =>
+      new Promise<void>((resolve, reject) => {
+        const zip = new yazl.ZipFile()
+        const toml = ['modLoader="javafml"', 'loaderVersion="[47,)"', '[[mods]]', `modId="${id}"`, `version="${version}"`, `displayName="${id.toUpperCase()}"`, ...deps.flatMap(([d, r]) => [`[[dependencies.${id}]]`, `modId="${d}"`, 'mandatory=true', `versionRange="${r}"`, 'ordering="NONE"', 'side="BOTH"'])].join('\n')
+        zip.addBuffer(Buffer.from(toml), 'META-INF/mods.toml')
+        zip.addBuffer(Buffer.from(`Manifest-Version: 1.0\r\nImplementation-Version: ${manifest}\r\n`), 'META-INF/MANIFEST.MF')
+        zip.outputStream.pipe(fs.createWriteStream(path.join(dir, 'mods', `${id}.jar`))).on('close', () => resolve()).on('error', reject)
+        zip.end()
+      })
+    await jar('fine', '1.0', [['minecraft', '[1.20,1.21)'], ['forge', '[47,)'], ['lib', '[2.0,)']])
+    await jar('lib', '${file.jarVersion}', [], '2.5.0')
+    await jar('bad', '1.0', [['minecraft', '[1.19.2]'], ['forge', '[48,)'], ['lib', '[3,)'], ['odd', '[1,)']])
+    await jar('odd', '1.20.1-0.9beta', [])
+    const r = await runPreflight(dir)
+    const got = (r.wrong ?? []).map((w) => `${w.mod}:${w.id}:${w.have}:${w.file ?? '-'}`).sort().join(' ')
+    expect(got === 'BAD:forge:47.2.0:- BAD:lib:2.5.0:lib.jar BAD:minecraft:1.20.1:bad.jar' && !r.missing.length, `Forge 버전 점검: ${got} ${JSON.stringify(r.missing)}`)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  await check('통계 보내기: 한꺼번에 불러도 하나씩 보내고, 거절(429)되면 다시 보내고, 사이트가 막혀도 멈추지 않는다', async () => {
+    const real = globalThis.fetch
+    const sent: string[] = []
+    let now = 0
+    let most = 0
+    let first = true
+    globalThis.fetch = (async (u: string) => {
+      most = Math.max(most, ++now)
+      await new Promise((r) => setTimeout(r, 2))
+      now--
+      const p = new URL(u).searchParams.get('p')!
+      if (p === 'app-c') throw new Error('offline')
+      if (first) return ((first = false), new Response('', { status: 429 }))
+      sent.push(p)
+      return new Response('')
+    }) as never
+    try {
+      await Promise.all(['a', 'b', 'c', 'd'].map((e) => sendSlowly(e, 1)))
+    } finally {
+      globalThis.fetch = real
+    }
+    expect(sent.join() === 'app-a,app-b,app-d' && most === 1, `보낸 것: ${sent.join()} 동시에 ${most}`)
   })
   await check('튕김 분석: 자바가 튕긴 것 / 컴퓨터 메모리 부족 / 아무 말 없이 꺼진 것을 구분한다', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsm-jvm-'))
@@ -1408,7 +1532,26 @@ async function shareChecks(): Promise<void> {
       const other = new WebSocket(`ws://localhost:${PORT}/api/share/${info.share!.room}`)
       other.onopen = () => other.send(JSON.stringify({ t: 'auth', as: 'host', key: info.share!.key, session }))
       expect(await waitUntil(() => !shareStatus(dir).online), '방장 연결이 끊기지 않았어요')
-      other.close()
+      // 같은 서버를 연 다른 컴퓨터에게 밀려나면 바로 되찾지 않는다 (서로 끝없이 끊는다)
+      await new Promise((r) => setTimeout(r, 3000))
+      expect(!shareStatus(dir).online && other.readyState === WebSocket.OPEN, '밀려난 방장이 바로 다시 붙어서 상대를 끊었어요')
+      // 공유 창을 열면 바로 되찾는다
+      await shareDevices(dir)
+      expect(await waitUntil(() => shareStatus(dir).online && other.readyState === WebSocket.CLOSED), '공유 창을 열었는데 방을 되찾지 못했어요')
+      // 또 밀려나도 서버를 켜면 바로 되찾는다
+      const other2 = new WebSocket(`ws://localhost:${PORT}/api/share/${info.share!.room}`)
+      other2.onopen = () => other2.send(JSON.stringify({ t: 'auth', as: 'host', key: info.share!.key, session }))
+      expect(await waitUntil(() => !shareStatus(dir).online), '두 번째로 밀려나지 않았어요')
+      emitEvent({ type: 'status', folderPath: dir, state: 'starting' })
+      expect(await waitUntil(() => shareStatus(dir).online), '서버를 켰는데 방을 되찾지 못했어요')
+      // 폴더를 손으로 복사한 서버는 새 방을 받고, 원본의 방은 그대로다
+      const copy = `${dir}-copy`
+      fs.cpSync(dir, copy, { recursive: true })
+      initShareHost([copy, dir])
+      expect(await waitUntil(() => shareStatus(copy).online), '복사한 서버가 방에 붙지 못했어요')
+      expect(readServerInfo(copy).share!.room !== info.share!.room && readServerInfo(dir).share!.room === info.share!.room && shareStatus(dir).online, '복사한 서버가 원본과 같은 방을 써요')
+      await stopSharing(copy, 'deleted')
+      fs.rmSync(copy, { recursive: true, force: true })
       expect(await waitUntil(() => remoteServers().some((s) => s.name === '바뀐 이름' && s.remote?.hostOnline === true), 8000), `방장이 나중에 붙었는데 서버 정보가 안 갔어요: ${JSON.stringify(remoteServers())}`)
       // 로그인을 새로 해서 다시 붙을 때 연결이 두 개가 되지 않는다 (옛 연결이 닫히면서 하나 더 만들지 않는다)
       reconnectShares()
@@ -1753,6 +1896,7 @@ async function bedrockChecks(): Promise<void> {
     expect(p['transport'] === 'nethernet', '새 마인크래프트는 raknet으로는 접속이 안 돼요')
     expect(p['server-udp-ports'] === '19134', `접속자용 UDP 포트: ${p['server-udp-ports']}`)
     expect(nethernetUdpPorts(19132, '1.2.3.4') === '1.2.3.4:19132:19132', '공인 IP를 앞에 붙이면 포트를 두 번 써야 해요')
+    expect(nethernetUdpPorts(19132, '1.2.3.4', 30003) === '1.2.3.4:30003:19132', '중계로 열면 중계 포트와 내 포트를 나눠 써야 해요')
     expect(p['server-port'] === '19134' && p['server-portv6'] === '19134', `포트: ${p['server-port']}/${p['server-portv6']} (IPv6 포트도 같은 번호여야 localhost가 돼요)`)
     expect(p['gamemode'] === 'creative' && p['difficulty'] === 'hard' && p['max-players'] === '5' && p['level-seed'] === '123' && p['online-mode'] === 'false', JSON.stringify(p))
     expect(!('hardcore' in p) && !('level-type' in p) && !('motd' in p), '자바 전용 값이 들어갔어요')
@@ -2550,6 +2694,9 @@ async function modpackServers(): Promise<void> {
         if (!v) continue
         const f = await getFile(modId, Number(v.id))
         if (!f.serverPackFileId) continue
+        // 큰 모드팩(ATM10은 1.4GB)은 받는 데만 10분이 넘어서 시험하지 않는다
+        const size = f.fileLength + (await getFile(modId, f.serverPackFileId)).fileLength
+        if (size > 250 * 1048576) continue
         const pack = await prepareFromCurseForge(modId, Number(v.id))
         if (!pack.serverPack) continue // 서버 팩을 받을 수 없게 막혀 있음 → 원래 방식 (위 테스트에서 확인)
         if (pack.modCount > 150) continue
@@ -2826,20 +2973,19 @@ async function automation(): Promise<void> {
   const copy = listServers().find((s) => s.name === '자동 테스트 복제')!.folderPath
   const quilt = listServers().find((s) => s.name === '자동 테스트 quilt')!.folderPath
   setStarter((f) => startServerAt(f, () => undefined))
-  await check('앱을 켤 때 서버 켜기 (포트가 겹치는 서버는 건너뛰기)', async () => {
+  await check('앱을 켤 때 서버 켜기 (포트가 겹치면 나중 것은 이번에만 빈 포트로)', async () => {
     const port = readProperties(copy)['server-port']
     saveSettings(copy, { automation: { autoStart: true } })
     saveSettings(quilt, { automation: { autoStart: true }, properties: { 'server-port': port } }) // 같은 포트
     await autoStartServers()
-    const on = [copy, quilt].filter((f) => getState(f) === 'running')
-    expect(on.length === 1, `켜진 서버가 ${on.length}개예요 (1개여야 해요)`)
-    const skipped = on[0] === copy ? quilt : copy
-    expect(getLog(skipped).some((l) => /같은 포트/.test(l)) || getState(skipped) === 'stopped', '겹친 서버를 건너뛴다는 기록이 없어요')
+    await waitFor('둘 다 켜지기', () => [copy, quilt].every((f) => getState(f) === 'running'), 3 * 60_000)
+    const ports = [copy, quilt].map((f) => readProperties(f)['server-port'])
+    expect(ports[0] !== ports[1] && ports.includes(port), `포트가 이상해요: ${ports.join(', ')}`)
+    await stopAndWait(quilt)
+    await stopAndWait(copy)
+    expect([copy, quilt].every((f) => readProperties(f)['server-port'] === port), '끈 뒤에 원래 포트로 돌아오지 않았어요')
     saveSettings(quilt, { automation: { autoStart: false }, properties: { 'server-port': '25591' } })
-    if (on[0] !== copy) {
-      await stopAndWait(quilt)
-      await startAndWait(copy)
-    }
+    await startAndWait(copy)
   })
   await check('들어온 사람에게 환영 메시지 (그 사람에게만)', async () => {
     saveSettings(copy, { automation: { welcome: '어서 와요 {name}' } })

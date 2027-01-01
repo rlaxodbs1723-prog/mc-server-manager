@@ -9,10 +9,17 @@ import { cleanError, readStored } from './util'
 const MAX_FILES = 10
 const mb = (n: number) => (n / 1024 / 1024).toFixed(1)
 
+// 튕김 창에서 넘어올 때 미리 채울 값 (한 번 쓰고 지운다)
+const takeOnce = (key: string): string => {
+  const v = sessionStorage.getItem(key) ?? ''
+  if (v) setTimeout(() => sessionStorage.removeItem(key), 1000) // 개발 모드에서는 화면을 두 번 그려서 바로 지우면 두 번째가 비어 버린다
+  return v
+}
+
 // 버그 제보: 앱 안에서 바로 보낸다 (사진·영상 첨부 가능, 앱 버전·윈도우 정보는 자동)
 export default function BugReportDialog({ onClose }: { onClose: () => void }) {
   const toast = useToast()
-  const [title, setTitle] = useState('')
+  const [title, setTitle] = useState(() => takeOnce('bugTitle'))
   const [details, setDetails] = useState('')
   const [files, setFiles] = useState<BugFile[]>([])
   const [sending, setSending] = useState(false)
@@ -30,7 +37,7 @@ export default function BugReportDialog({ onClose }: { onClose: () => void }) {
     window.api.listServers().then((list) => {
       const mine = list.filter((s) => !s.remote)
       setServers(mine)
-      const last = readStored<string | null>('lastServer', null)
+      const last = takeOnce('bugServer') || readStored<string | null>('lastServer', null)
       setLogServer(mine.find((s) => s.folderPath === last)?.folderPath ?? mine[0]?.folderPath ?? '')
     })
   }, [])

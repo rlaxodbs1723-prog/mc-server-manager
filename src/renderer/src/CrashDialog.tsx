@@ -1,4 +1,4 @@
-import { AlertOctagon, FileText } from 'lucide-react'
+import { AlertOctagon, FileText, Send } from 'lucide-react'
 import { useState } from 'react'
 import type { CrashAnalysis } from '../../shared-types'
 import { Modal } from './ui'
@@ -13,7 +13,16 @@ interface Props {
 // 튕긴 원인만 알려 준다. 고치는 것은 사용자가 직접 한다
 export default function CrashDialog({ name, folderPath, analysis, onClose }: Props) {
   const a = analysis
+  const canReport = !!a.unknown && !folderPath.startsWith('remote:') // 친구가 공유해 준 서버는 로그가 이 컴퓨터에 없다
   const [showDetail, setShowDetail] = useState(false)
+
+  // 제보 창을 이 서버의 로그가 골라진 채로 연다 (보내기 전에 내용을 볼 수 있다)
+  const report = (): void => {
+    sessionStorage.setItem('bugServer', folderPath)
+    sessionStorage.setItem('bugTitle', `서버가 튕겼어요 (${name})`)
+    onClose()
+    window.dispatchEvent(new Event('open-bug-report'))
+  }
 
   return (
     <Modal onClose={onClose}>
@@ -38,6 +47,8 @@ export default function CrashDialog({ name, folderPath, analysis, onClose }: Pro
           ))}
         </section>
 
+        {canReport && <p className="hint">앱이 원인을 찾지 못했어요. 제보해 주면 이 서버의 로그가 같이 가서 원인을 찾을 수 있어요.</p>}
+
         {a.excerpt && (
           <section>
             <button className="btn ghost sm" onClick={() => setShowDetail((v) => !v)}>
@@ -54,9 +65,21 @@ export default function CrashDialog({ name, folderPath, analysis, onClose }: Pro
               크래시 보고서
             </button>
           )}
-          <button className="btn primary" onClick={onClose} autoFocus>
-            확인
-          </button>
+          {canReport ? (
+            <>
+              <button className="btn" onClick={onClose}>
+                닫기
+              </button>
+              <button className="btn primary" onClick={report} autoFocus>
+                <Send size={16} />
+                제보하기
+              </button>
+            </>
+          ) : (
+            <button className="btn primary" onClick={onClose} autoFocus>
+              확인
+            </button>
+          )}
         </div>
       </div>
     </Modal>

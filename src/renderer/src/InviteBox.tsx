@@ -1,4 +1,4 @@
-import { AlertTriangle, Copy, Info, Pencil } from 'lucide-react'
+import { AlertTriangle, Check, Copy, Info, Pencil } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { InviteStatus } from '../../shared-types'
@@ -6,6 +6,9 @@ import BedrockJoinHelp from './BedrockJoinHelp'
 import DomainDialog from './DomainDialog'
 import { Modal, useToast } from './ui'
 import { cleanError, IS_MAC } from './util'
+
+// playit 연결 안내 창은 앱을 켠 동안 한 번만 저절로 띄운다 (혼자 하는 사람에게 서버를 켤 때마다 뜨면 귀찮다. 빨간 표시를 누르면 언제든 뜬다)
+let playitShown = false
 
 // 서버 이름 아래 줄에 접속 주소를 작게 보여 준다 (복사·접속 확인 버튼 포함)
 export default function InviteBox({ folderPath, bedrock = false }: { folderPath: string; bedrock?: boolean }) {
@@ -29,7 +32,10 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
   const prevChecking = useRef(false)
   const nowChecking = invite.state === 'open' && !!invite.checking
   useEffect(() => {
-    if ((prevState.current === 'opening' || prevChecking.current) && invite.state === 'failed') setHelp(true)
+    if ((prevState.current === 'opening' || prevChecking.current) && invite.state === 'failed' && !folderPath.startsWith('remote:') && !(invite.needPlayit && playitShown)) {
+      if (invite.needPlayit) playitShown = true
+      setHelp(true)
+    }
     prevState.current = invite.state
     prevChecking.current = nowChecking
   }, [invite.state, nowChecking])
@@ -56,22 +62,12 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
   if (invite.state === 'failed')
     return (
       <>
-        <button className="invite-inline failed" onClick={() => !remote && setHelp(true)} title={remote ? '방장 컴퓨터에서 밖으로 서버를 열지 못했어요' : '눌러서 원인과 해결법 보기'}>
+        <button className="invite-inline failed" onClick={() => !remote && setHelp(true)} title={invite.needPlayit ? (remote ? '방장 컴퓨터에서 playit을 연결해야 밖에서 들어올 수 있어요' : '눌러서 playit 연결하기. 연결해야 친구가 밖에서 들어올 수 있어요') : remote ? '방장 컴퓨터에서 밖으로 서버를 열지 못했어요' : '눌러서 원인과 해결법 보기'}>
           <AlertTriangle size={14} />
-          밖에서 접속할 수 없어요
+          {invite.needPlayit ? 'playit 연결 필요' : '밖에서 접속할 수 없어요'}
         </button>
         {help && <InviteHelp folderPath={folderPath} invite={invite} bedrock={bedrock} onClose={() => setHelp(false)} />}
       </>
-    )
-  if (invite.state === 'opening' && invite.playitWait && !remote)
-    return (
-      <span className="invite-inline muted" title="playit은 무료 터널이에요. 승인하면 이 컴퓨터로 친구가 들어올 수 있는 주소를 만들어요. 3분 안에 승인하지 않으면 CubePanel 중계 주소로 열어요.">
-        <span className="spinner" />
-        브라우저에서 playit 승인을 기다리는 중…
-        <button className="link-btn" onClick={() => void window.api.openClaimPage()}>
-          다시 열기
-        </button>
-      </span>
     )
   if (invite.state === 'opening')
     return (
@@ -192,6 +188,51 @@ export default function InviteBox({ folderPath, bedrock = false }: { folderPath:
   )
 }
 
+// playit을 연결하는 순서를 그림으로 보여 준다. 실제 화면과 똑같지는 않아서 눌러야 할 것만 크게 그린다
+function PlayitSteps({ waiting, first }: { waiting: boolean; first: string }) {
+  const steps = [
+    { title: '아래 버튼 누르기', desc: '브라우저에 playit.gg가 열려요.', art: <span className="ps-btn">{first}</span> },
+    {
+      title: '로그인하기',
+      desc: '계정이 없으면 회원가입해요.',
+      art: (
+        <span className="ps-win">
+          <i>playit.gg</i>
+          <em />
+          <em />
+        </span>
+      )
+    },
+    {
+      title: '승인 누르기',
+      desc: '"Claim Agent" 화면의 승인 버튼이에요.',
+      art: (
+        <span className="ps-win">
+          <i>Claim Agent</i>
+          <b>
+            <Check size={12} />
+          </b>
+        </span>
+      )
+    }
+  ]
+  return (
+    <ol className="playit-steps">
+      {steps.map((s, i) => (
+        <li key={i} className={waiting ? (i === 0 ? 'done' : 'now') : i === 0 ? 'now' : ''}>
+          <div className="ps-art" aria-hidden="true">
+            {s.art}
+          </div>
+          <strong>
+            {i + 1}. {s.title}
+          </strong>
+          <span>{s.desc}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 // 빨간 "밖에서 접속할 수 없어요"를 누르면 뜨는 창: 원인과, playit 터널로 여는 순서
 function InviteHelp({
   folderPath,
@@ -278,18 +319,30 @@ function InviteHelp({
 
   return (
     <Modal onClose={onClose}>
-      <h2>밖에서 접속할 수 없어요</h2>
+      <h2>{invite.needPlayit ? '친구가 들어오려면 playit을 연결해 주세요' : '밖에서 접속할 수 없어요'}</h2>
       <div className="invite-help">
-        <h3>원인</h3>
-        <p>{invite.message}</p>
-        <h3>해결법: 터널로 열기</h3>
-        <ol className="invite-steps">
-          <li>{'아래 "터널로 열기"를 눌러요.'}</li>
-          <li>{'브라우저에 playit.gg가 열리면 로그인하거나 회원가입해요.'}</li>
-          <li>{'"Claim Agent" 화면에서 승인 버튼을 눌러요.'}</li>
-          <li>{'앱으로 돌아오면 접속 주소가 떠요. 다음부터는 알아서 열려요.'}</li>
-        </ol>
-        {linking && <p className="hint">{'브라우저에서 승인을 기다리고 있어요…'}</p>}
+        {invite.needPlayit ? (
+          <p>공유기가 포트를 열어 주지 않아서, 친구가 들어올 주소를 playit(무료)으로 만들어야 해요. 처음 한 번만 연결하면 다음부터는 알아서 열려요.</p>
+        ) : (
+          <>
+            <h3>원인</h3>
+            <p>{invite.message}</p>
+          </>
+        )}
+        <div className="playit-badges">
+          <span>무료</span>
+          <span>처음 한 번만</span>
+        </div>
+        <PlayitSteps waiting={linking} first={invite.needPlayit ? 'playit 연결하기' : '터널로 열기'} />
+        {linking && (
+          <p className="playit-wait">
+            <span className="spinner" />
+            승인하면 저절로 넘어가요. 브라우저 창을 닫았으면
+            <button className="link-btn" onClick={() => void window.api.openClaimPage()}>
+              다시 열기
+            </button>
+          </p>
+        )}
         {invite.lan.length > 0 && <p className="hint">{`같은 와이파이의 플레이어는 지금도 ${invite.lan.join(', ')}(으)로 접속할 수 있어요.`}</p>}
         <p className="hint">이 컴퓨터에서는 지금도 {invite.port === 25565 ? 'localhost' : `localhost:${invite.port}`}로 접속할 수 있어요.</p>
       </div>
@@ -306,7 +359,7 @@ function InviteHelp({
       <div className="actions">
         <button className="btn primary" onClick={tunnel} disabled={linking}>
           {linking ? <span className="spinner" /> : null}
-          터널로 열기
+          {invite.needPlayit ? 'playit 연결하기' : '터널로 열기'}
         </button>
         <button className="btn" onClick={recheck} disabled={linking}>
           다시 확인

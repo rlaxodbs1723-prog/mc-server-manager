@@ -98,23 +98,31 @@ function allowed(perms: SharePerm[], channel: string, args: unknown[]): boolean 
 }
 const NEEDS_SOME = new Set([...Object.keys(NEEDS), 'manage', 'bedrockAction', 'saveSettings'])
 
+// 같은 방장 열쇠를 가진 앱이 둘이면(서버 폴더를 다른 컴퓨터에 복사함) 나중에 붙은 쪽이 방을 갖는다.
+// 밀려난 쪽이 바로 다시 붙으면 서로 끝없이 끊으므로 오래 쉰다. 서버를 켜거나 공유 창을 열면 바로 다시 가져온다
+const YIELD_IDLE_MS = 30 * 60_000
+const YIELD_RUNNING_MS = 5 * 60_000
+
 // 웹소켓 하나: 끊기면 점점 늦게 다시 붙는다 (2초 → 최대 1분). stop()을 부르면 다시 붙지 않는다
 class Link {
   ws: WebSocket | null = null
   private retry = 2000
   private stopped = false
+  yielded = false // 같은 방을 다른 컴퓨터가 가져가서 물러나 있다
   private replaced = new WeakSet<WebSocket>() // restart가 새 연결로 바꾼 옛 연결 (늦게 닫히면서 연결을 하나 더 만들지 않게)
   private timer: ReturnType<typeof setTimeout> | null = null
   constructor(
     private room: string,
     private hello: () => object,
     private onMsg: (m: Record<string, unknown>) => void,
-    private onState: (open: boolean, code?: number, reason?: string) => void
+    private onState: (open: boolean, code?: number, reason?: string) => void,
+    private yieldMs: () => number = () => YIELD_IDLE_MS
   ) {
     this.open()
   }
   private open(): void {
     if (this.stopped) return
+    this.yielded = false
     let ws: WebSocket
     try {
       ws = new WebSocket(roomUrl(this.room))
@@ -140,12 +148,17 @@ class Link {
       this.onState(false, e.code, e.reason)
       // 주인이 아님·끊김·코드 무효·로그인 필요·다른 계정은 다시 붙어도 안 된다 (로그인하면 restart로 다시 붙는다)
       if ([4001, 4003, 4004, 4010, 4011].includes(e.code)) this.stopped = true
-      this.later()
+      this.yielded = e.code === 4000
+      this.later(this.yielded ? this.yieldMs() : undefined)
     }
     ws.onerror = () => undefined // onclose가 따라온다
   }
-  private later(): void {
+  private later(wait?: number): void {
     if (this.stopped) return
+    if (wait) {
+      this.timer = setTimeout(() => this.open(), wait)
+      return
+    }
     this.timer = setTimeout(() => this.open(), this.retry)
     this.retry = Math.min(60_000, this.retry * 2)
   }
@@ -279,9 +292,15 @@ function hostLink(folderPath: string): void {
     },
     (open) => {
       h.online = open
-    }
+    },
+    () => (stateOf(folderPath) === 'stopped' ? YIELD_IDLE_MS : YIELD_RUNNING_MS)
   )
   hosting.set(folderPath, h)
+}
+
+// 다른 컴퓨터에 내준 방을 이 앱이 다시 가져온다
+const reclaim = (h: Hosting | undefined): void => {
+  if (h?.link.yielded) h.link.restart()
 }
 
 const stateOf = (folderPath: string): ServerState => getState(folderPath)
@@ -345,6 +364,7 @@ function flushLogs(h: Hosting): void {
 // 서버에 생긴 일을 친구들에게 알린다. 로그는 0.3초씩 모아서 한 번에 (중계 요청 수를 아끼려고)
 onServerEvent((e) => {
   const h = hosting.get(e.folderPath)
+  if (e.type === 'status' && e.state === 'starting') reclaim(h) // 서버를 켜는 컴퓨터가 방을 갖는다
   if (e.type === 'status') pushState(e.folderPath, h, e.state) // 방에 못 붙어 있어도 상태는 적어 둔다 (다음 변화를 바르게 알리려고)
   if (!h?.online || h.clients === 0) return // 아무도 안 보고 있다
   if (e.type === 'log') {
@@ -385,13 +405,34 @@ export function shareMetaChanged(folderPath: string): void {
 
 // 앱을 켤 때: 모든 서버를 방에 붙인다 (친구 공유를 안 켠 서버도: 방장 본인 폰 앱이 쓴다)
 export function initShareHost(folders: string[]): void {
-  for (const f of folders) ensureShareRoom(f)
+  const born = (f: string): number => {
+    try {
+      return fs.statSync(f).birthtimeMs
+    } catch {
+      return Infinity
+    }
+  }
+  // 먼저 만든 폴더부터: 폴더를 손으로 복사해서 방이 같으면 나중 것(복사본)이 새 방을 받는다
+  for (const f of [...folders].sort((a, b) => born(a) - born(b))) ensureShareRoom(f)
+}
+
+// 이 컴퓨터의 다른 서버가 이미 같은 방을 쓰고 있나
+function roomTaken(folderPath: string, room: string): boolean {
+  return [...hosting.keys()].some((f) => {
+    if (f === folderPath) return false
+    try {
+      return readServerInfo(f).share?.room === room
+    } catch {
+      return false // 지웠거나 옮긴 폴더
+    }
+  })
 }
 
 // 서버에 방이 없으면 만들고(친구 공유는 꺼진 채로) 붙인다. 새로 만들거나 복제한 서버도 부른다
 export function ensureShareRoom(folderPath: string): void {
   try {
-    if (!readServerInfo(folderPath).share) patchServerInfo(folderPath, { share: { room: hex(16), key: hex(32), open: false } })
+    const share = readServerInfo(folderPath).share
+    if (!share || (!hosting.has(folderPath) && roomTaken(folderPath, share.room))) patchServerInfo(folderPath, { share: { room: hex(16), key: hex(32), open: false } })
     hostLink(folderPath)
   } catch {
     // 정보 파일이 없는 폴더
@@ -424,6 +465,7 @@ async function hostRequest<T>(folderPath: string, msg: object, pred: (m: Record<
   const h = hosting.get(folderPath)
   if (!h) throw new Error('공유하고 있지 않은 서버예요.')
   if (!getAccount()) throw new Error('서버 공유는 로그인이 필요해요.')
+  reclaim(h)
   // 아직 중계 서버에 붙는 중이면 붙을 때까지 기다린다 (버튼을 일찍 눌러도 되게)
   if (!h.online) await waitFor(h.waiters, (m) => (m.t === 'ok' ? true : undefined), 12_000)
   const wait = waitFor(h.waiters, pred)
@@ -462,6 +504,7 @@ export function setShareNotify(folderPath: string, device: string, on: boolean):
   hosting.get(folderPath)?.link.send({ t: 'ev', to: device, e: { type: 'notify', on } })
 }
 export async function shareDevices(folderPath: string): Promise<ShareDevice[]> {
+  reclaim(hosting.get(folderPath))
   const cached = deviceCache.get(folderPath)
   if (cached) {
     hosting.get(folderPath)?.link.send({ t: 'devices' }) // 새 목록은 뒤에서 받아 둔다 (다음에 열면 최신)

@@ -598,6 +598,22 @@ button.player.history .hint { flex-shrink: 0; white-space: nowrap; }
 .invite-help h3:first-child { margin-top: 0; }
 .invite-help .hint { margin-top: 10px; }
 .invite-steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.playit-badges { display: flex; gap: 6px; margin: 12px 0 10px; }
+.playit-badges span { padding: 4px 10px; border-radius: 999px; background: var(--success-soft); color: var(--success); font-size: 12.5px; font-weight: 700; }
+.playit-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.playit-steps li { display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 12px; background: var(--surface-2); border: 1px solid transparent; font-size: 12.5px; color: var(--text-2); }
+.playit-steps li.now { border-color: var(--primary); }
+.playit-steps li.done { opacity: 0.55; }
+.playit-steps strong { font-size: 13px; color: var(--text); }
+.ps-art { height: 66px; display: grid; place-items: center; margin-bottom: 4px; border-radius: 8px; background: var(--surface-3); overflow: hidden; }
+.ps-btn { max-width: 92%; padding: 6px 8px; border-radius: 8px; background: var(--primary); color: #fff; font-size: 11px; font-weight: 700; text-align: center; }
+.ps-win { width: 82%; height: 50px; padding: 5px 7px; display: flex; flex-direction: column; gap: 4px; border-radius: 6px; background: var(--surface); }
+.ps-win i { font-style: normal; font-size: 10px; font-weight: 700; color: var(--text); }
+.ps-win em { height: 6px; border-radius: 3px; background: var(--line-strong); }
+.ps-win b { align-self: center; display: grid; place-items: center; width: 42px; height: 18px; border-radius: 5px; background: var(--success); color: #fff; }
+.playit-wait { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; font-size: 13.5px; }
+.playit-wait .link-btn { width: auto; height: auto; padding: 0; background: none; border: 0; color: var(--primary); font: inherit; cursor: pointer; text-decoration: underline; }
+.preflight-item.ok > svg { color: var(--success); }
 .world-source { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
 .world-source .save-item { width: 100%; }
 .reset-fields[hidden] { display: none; }

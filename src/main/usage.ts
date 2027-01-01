@@ -16,11 +16,33 @@ const COUNT_URL = 'https://cubepanel.goatcounter.com/count'
 export function track(event: string): void {
   if (!app.isPackaged || process.env.MCSM_NO_USAGE) return // 개발·테스트 중에는 세지 않는다
   if (!getAppSettings().usageStats) return
-  const q = new URLSearchParams({ e: 'true', p: `app-${event}`, t: `v${app.getVersion()}`, rnd: String(Math.random()) })
-  fetch(`${COUNT_URL}?${q}`, {
-    headers: { 'User-Agent': `MC-CubePanel/${app.getVersion()} (Windows)` },
-    signal: AbortSignal.timeout(10000)
-  }).catch(() => {}) // 못 보내도 앱에는 지장 없다
+  sendSlowly(event)
+}
+
+// 서버를 켤 때처럼 한꺼번에 여러 개를 보내면 GoatCounter가 일부를 거절한다(429, 1초에 4개까지). 줄을 세워 조금씩 보내고, 거절되면 쉬었다 다시 보낸다
+const GAP_MS = 350
+const QUEUE_MAX = 100
+const queue: string[] = []
+let sending: Promise<void> | null = null
+export function sendSlowly(event: string, gap = GAP_MS): Promise<void> {
+  if (queue.length < QUEUE_MAX) queue.push(event)
+  return (sending ??= drain(gap).finally(() => (sending = null)))
+}
+async function drain(gap: number): Promise<void> {
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  while (queue.length) {
+    const event = queue.shift() as string
+    for (let i = 0; i < 3; i++) {
+      const q = new URLSearchParams({ e: 'true', p: `app-${event}`, t: `v${app.getVersion()}`, rnd: String(Math.random()) })
+      const res = await fetch(`${COUNT_URL}?${q}`, {
+        headers: { 'User-Agent': `MC-CubePanel/${app.getVersion()} (Windows)` },
+        signal: AbortSignal.timeout(10000)
+      }).catch(() => null) // 못 보내도 앱에는 지장 없다
+      if (res?.status !== 429) break
+      await wait(gap * 4 * (i + 1))
+    }
+    await wait(gap)
+  }
 }
 
 // ---------- 구간으로 바꾸기 (순수 함수: 시험용으로 밖에 내보낸다) ----------
@@ -64,6 +86,13 @@ export function crashSlug(title: string): string {
   const t = String(title ?? '')
   const rules: [RegExp, string][] = [
     [/컴퓨터 메모리/, 'pc-memory'],
+    [/절전에서/, 'sleep'],
+    [/컴퓨터가 꺼지거나/, 'shutdown'],
+    [/저장 공간/, 'disk'],
+    [/실행 옵션/, 'java-args'],
+    [/서버 파일이/, 'server-file'],
+    [/월드를 다른 프로그램/, 'world-lock'],
+    [/설정 파일이 깨졌/, 'config'],
     [/자바가 오류로/, 'jvm-crash'],
     [/이유를 남기지 않고/, 'silent'],
     [/메모리/, 'memory'],

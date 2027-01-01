@@ -254,6 +254,7 @@ export function portFree(port: number, udp = false): Promise<boolean> {
 export interface CrashInfo {
   log: string[]
   startedAt: number
+  code: number | null // 종료 번호
   wasRunning: boolean // 다 켜진 뒤에 튕겼는지 (켜지는 중에 꺼지면 설정·모드 문제라 다시 켜도 또 꺼진다)
 }
 let crashHandler: ((folderPath: string, info: CrashInfo) => void) | null = null
@@ -374,7 +375,7 @@ export async function startServer(folderPath: string, { java, args, bedrock = fa
     setState(folderPath, 'stopped')
     emit({ type: 'players', folderPath, players: [] })
     if (crashed && r) crashLogs.set(folderPath, { at: Date.now(), code, log: r.log })
-    if (crashed && r) crashHandler?.(folderPath, { log: r.log.map(stripColors), startedAt: r.startedAt, wasRunning: r.state === 'running' })
+    if (crashed && r) crashHandler?.(folderPath, { log: r.log.map(stripColors), startedAt: r.startedAt, code, wasRunning: r.state === 'running' })
   })
 }
 

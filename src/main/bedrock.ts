@@ -302,9 +302,9 @@ export function javaTellraw(target: string, text: string, color?: string): strin
 
 // ---------- 서버 설정 ----------
 // server.properties의 server-udp-ports 값: 접속자 모두가 UDP 포트 하나(server-port와 같은 번호)를 같이 쓴다. 공유기에서 TCP·UDP 같은 번호만 열면 된다.
-// 공인 IP를 알면 앞에 붙인다 (서버가 접속자에게 알려 주는 주소. IP를 붙일 땐 두 포트 번호를 다 써야 한다)
-export function nethernetUdpPorts(port: number, publicIp?: string | null): string {
-  return publicIp ? `${publicIp}:${port}:${port}` : String(port)
+// 공인 IP를 알면 앞에 붙인다 (서버가 접속자에게 알려 주는 주소. IP를 붙일 땐 두 포트 번호를 다 써야 한다). 중계로 열 때는 중계 서버 IP와 중계 포트(publicPort)를 적는다
+export function nethernetUdpPorts(port: number, publicIp?: string | null, publicPort = port): string {
+  return publicIp ? `${publicIp}:${publicPort}:${port}` : String(port)
 }
 
 // 만들기 창에서 넘어온 설정 중 배드락 server.properties에 있는 것만 받는다 (자바 전용 값은 버린다)
